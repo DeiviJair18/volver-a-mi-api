@@ -26,6 +26,7 @@ class UserResource extends JsonResource
             'breakup_timeframe' => $this->breakup_timeframe,
             'journey_start_date' => $this->journey_start_date?->toDateString(),
             'days_since_start' => $this->daysSinceStart(),
+            'days_until_start' => $this->daysUntilStart(),
             'has_onboarding' => $this->hasOnboarding(),
             'onboarding_completed_at' => $this->onboarding_completed_at?->toIso8601String(),
             'consent_accepted_at' => $this->consent_accepted_at?->toIso8601String(),

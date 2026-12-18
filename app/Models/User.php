@@ -63,6 +63,17 @@ class User extends Authenticatable
         return (int) $diff + 1;
     }
 
+    public function daysUntilStart(): int
+    {
+        if (! $this->journey_start_date) {
+            return 0;
+        }
+
+        $diff = now()->startOfDay()->diffInDays($this->journey_start_date->startOfDay(), false);
+
+        return $diff > 0 ? (int) $diff : 0;
+    }
+
     public function hasOnboarding(): bool
     {
         return $this->onboarding_completed_at !== null;

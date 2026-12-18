@@ -17,7 +17,7 @@ class UpdateJourneyStartDateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'journey_start_date' => ['required', 'date', 'before_or_equal:today'],
+            'journey_start_date' => ['required', 'date', 'after_or_equal:today'],
         ];
     }
 }

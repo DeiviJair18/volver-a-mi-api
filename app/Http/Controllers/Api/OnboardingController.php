@@ -94,6 +94,7 @@ class OnboardingController extends Controller
         return response()->json([
             'journey_start_date' => $user->journey_start_date?->toDateString(),
             'days_since_start' => $user->daysSinceStart(),
+            'days_until_start' => $user->daysUntilStart(),
         ]);
     }
 }
