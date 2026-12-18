@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'title',
     'content',
     'is_anonymous',
+    'status',
 ])]
 class Post extends Model
 {
@@ -43,5 +44,10 @@ class Post extends Model
     public function reactions(): HasMany
     {
         return $this->hasMany(PostReaction::class);
+    }
+
+    public function reports(): HasMany
+    {
+        return $this->hasMany(PostReport::class);
     }
 }

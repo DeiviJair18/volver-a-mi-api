@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -18,6 +17,7 @@ use Laravel\Sanctum\HasApiTokens;
     'email',
     'password',
     'google_id',
+    'avatar_url',
     'gender',
     'age',
     'breakup_timeframe',
@@ -48,6 +48,26 @@ class User extends Authenticatable
         ];
     }
 
+    public function daysSinceStart(): ?int
+    {
+        if (! $this->journey_start_date) {
+            return null;
+        }
+
+        $diff = $this->journey_start_date->startOfDay()->diffInDays(now()->startOfDay(), false);
+
+        if ($diff < 0) {
+            return 0;
+        }
+
+        return (int) $diff + 1;
+    }
+
+    public function hasOnboarding(): bool
+    {
+        return $this->onboarding_completed_at !== null;
+    }
+
     public function userContext(): HasOne
     {
         return $this->hasOne(UserContext::class);
@@ -56,6 +76,11 @@ class User extends Authenticatable
     public function dailyMessages(): HasMany
     {
         return $this->hasMany(DailyMessage::class);
+    }
+
+    public function dailyCheckins(): HasMany
+    {
+        return $this->hasMany(DailyCheckin::class);
     }
 
     public function conversations(): HasMany
@@ -76,5 +101,10 @@ class User extends Authenticatable
     public function postReactions(): HasMany
     {
         return $this->hasMany(PostReaction::class);
+    }
+
+    public function postReports(): HasMany
+    {
+        return $this->hasMany(PostReport::class);
     }
 }

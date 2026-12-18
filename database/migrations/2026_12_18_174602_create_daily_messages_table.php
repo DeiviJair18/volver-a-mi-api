@@ -6,9 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('daily_messages', function (Blueprint $table) {
@@ -16,15 +13,13 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->text('message');
             $table->date('message_date');
+            $table->boolean('is_favorite')->default(false);
             $table->timestamps();
 
             $table->unique(['user_id', 'message_date']);
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('daily_messages');

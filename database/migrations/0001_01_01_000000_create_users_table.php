@@ -6,9 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('users', function (Blueprint $table) {
@@ -18,9 +15,10 @@ return new class extends Migration
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password')->nullable();
             $table->string('google_id')->nullable()->unique();
-            $table->string('gender')->nullable();
-            $table->unsignedSmallInteger('age')->nullable();
-            $table->string('breakup_timeframe')->nullable();
+            $table->string('avatar_url')->nullable();
+            $table->string('gender', 30)->nullable();
+            $table->unsignedTinyInteger('age')->nullable();
+            $table->string('breakup_timeframe', 30)->nullable();
             $table->date('journey_start_date')->nullable();
             $table->timestamp('onboarding_completed_at')->nullable();
             $table->timestamp('consent_accepted_at')->nullable();
@@ -44,9 +42,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('users');

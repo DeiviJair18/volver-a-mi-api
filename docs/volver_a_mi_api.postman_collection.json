@@ -1,0 +1,480 @@
+{
+  "info": {
+    "name": "Volver a Mi API",
+    "description": "Colección REST completa para probar el backend Laravel + Sanctum de la app móvil Volver a Mí.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "conversation_id",
+      "value": "1"
+    },
+    {
+      "key": "post_id",
+      "value": "1"
+    },
+    {
+      "key": "daily_message_id",
+      "value": "1"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Salud",
+      "item": [
+        {
+          "name": "GET /api/health",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Autenticación",
+      "item": [
+        {
+          "name": "POST /api/auth/register",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.token) pm.collectionVariables.set('token', json.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Laura Nueva\",\n  \"email\": \"laura@volverami.local\",\n  \"password\": \"Password123!\",\n  \"password_confirmation\": \"Password123!\",\n  \"consent_accepted\": true\n}"
+            },
+            "url": "{{base_url}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST /api/auth/login (Usuario QA)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.token) pm.collectionVariables.set('token', json.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa@volverami.local\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "POST /api/auth/google",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_token\": \"GOOGLE_ID_TOKEN_AQUI\",\n  \"consent_accepted\": true\n}"
+            },
+            "url": "{{base_url}}/api/auth/google"
+          }
+        },
+        {
+          "name": "GET /api/auth/me",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/auth/me"
+          }
+        },
+        {
+          "name": "POST /api/auth/logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/auth/logout"
+          }
+        },
+        {
+          "name": "DELETE /api/auth/account",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/auth/account"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Onboarding y Contexto",
+      "item": [
+        {
+          "name": "POST /api/onboarding",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gender\": \"mujer\",\n  \"age\": 28,\n  \"breakup_timeframe\": \"1_a_3_meses\",\n  \"raw_story\": \"Terminamos hace dos meses y por las noches me cuesta mucho no revisar sus redes sociales ni sentir ansiedad.\",\n  \"journey_start_date\": \"2026-12-06\"\n}"
+            },
+            "url": "{{base_url}}/api/onboarding"
+          }
+        },
+        {
+          "name": "GET /api/context",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/context"
+          }
+        },
+        {
+          "name": "PUT /api/context",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"goal\": \"Recuperar mi rutina de descanso y volver a disfrutar mis fines de semana.\",\n  \"triggers\": \"Redes sociales y noches de domingo.\"\n}"
+            },
+            "url": "{{base_url}}/api/context"
+          }
+        },
+        {
+          "name": "POST /api/journey/start-date",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"journey_start_date\": \"2026-12-06\"\n}"
+            },
+            "url": "{{base_url}}/api/journey/start-date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inicio y Progreso Diario",
+      "item": [
+        {
+          "name": "GET /api/daily-message",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.id) pm.collectionVariables.set('daily_message_id', String(json.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/daily-message"
+          }
+        },
+        {
+          "name": "PATCH /api/daily-message/:id/favorite",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/daily-message/{{daily_message_id}}/favorite"
+          }
+        },
+        {
+          "name": "GET /api/checkins",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/checkins"
+          }
+        },
+        {
+          "name": "POST /api/checkins",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mood\": \"en_calma\",\n  \"note\": \"Hoy salí a caminar y logré desconectarme un rato del teléfono.\"\n}"
+            },
+            "url": "{{base_url}}/api/checkins"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Apoyo IA (Conversaciones)",
+      "item": [
+        {
+          "name": "GET /api/conversations",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/conversations"
+          }
+        },
+        {
+          "name": "POST /api/conversations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.id) pm.collectionVariables.set('conversation_id', String(json.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Tarde difícil\"\n}"
+            },
+            "url": "{{base_url}}/api/conversations"
+          }
+        },
+        {
+          "name": "GET /api/conversations/:id/messages",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/conversations/{{conversation_id}}/messages"
+          }
+        },
+        {
+          "name": "POST /api/conversations/:id/messages",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Hoy siento muchas ganas de escribirle, ¿cómo puedo manejar este impulso?\"\n}"
+            },
+            "url": "{{base_url}}/api/conversations/{{conversation_id}}/messages"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comunidad (Foro)",
+      "item": [
+        {
+          "name": "GET /api/posts (todos)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/posts?scope=all&per_page=15"
+          }
+        },
+        {
+          "name": "GET /api/posts (propios)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/posts?scope=mine&per_page=15"
+          }
+        },
+        {
+          "name": "POST /api/posts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.id) pm.collectionVariables.set('post_id', String(json.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Pequeño avance de hoy\",\n  \"content\": \"Hoy logré pasar toda la tarde enfocada en mi proyecto personal sin revisar el teléfono.\",\n  \"is_anonymous\": true\n}"
+            },
+            "url": "{{base_url}}/api/posts"
+          }
+        },
+        {
+          "name": "GET /api/posts/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/posts/{{post_id}}"
+          }
+        },
+        {
+          "name": "POST /api/posts/:id/comments",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"¡Te acompaño a la distancia, vas muy bien!\",\n  \"is_anonymous\": false\n}"
+            },
+            "url": "{{base_url}}/api/posts/{{post_id}}/comments"
+          }
+        },
+        {
+          "name": "POST /api/posts/:id/reactions",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"support\"\n}"
+            },
+            "url": "{{base_url}}/api/posts/{{post_id}}/reactions"
+          }
+        },
+        {
+          "name": "POST /api/posts/:id/report",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Contenido inapropiado o fuera de las normas de la comunidad\"\n}"
+            },
+            "url": "{{base_url}}/api/posts/{{post_id}}/report"
+          }
+        },
+        {
+          "name": "DELETE /api/posts/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/api/posts/{{post_id}}"
+          }
+        }
+      ]
+    }
+  ]
+}

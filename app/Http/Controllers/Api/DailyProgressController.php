@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreDailyCheckinRequest;
+use App\Http\Resources\DailyCheckinResource;
+use App\Http\Resources\DailyMessageResource;
+use App\Models\DailyMessage;
+use App\Services\AiCompanionService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class DailyProgressController extends Controller
+{
+    public function __construct(
+        private readonly AiCompanionService $aiCompanion,
+    ) {}
+
+    public function todayMessage(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $today = now()->toDateString();
+
+        $dailyMessage = $user->dailyMessages()
+            ->whereDate('message_date', $today)
+            ->first();
+
+        if (! $dailyMessage) {
+            $dayNumber = max(1, $user->daysSinceStart() ?? 1);
+            $generatedText = $this->aiCompanion->generateDailyMessage(
+                $user,
+                $user->userContext,
+                $dayNumber,
+            );
+
+            $dailyMessage = $user->dailyMessages()->create([
+                'message' => $generatedText,
+                'message_date' => $today,
+                'is_favorite' => false,
+            ]);
+        }
+
+        $dailyMessage->setRelation('user', $user);
+
+        return response()->json(new DailyMessageResource($dailyMessage));
+    }
+
+    public function toggleFavorite(Request $request, DailyMessage $dailyMessage): JsonResponse
+    {
+        if ((int) $dailyMessage->user_id !== (int) $request->user()->id) {
+            return response()->json([
+                'message' => 'No tienes permiso para modificar este mensaje.',
+            ], 403);
+        }
+
+        $dailyMessage->is_favorite = ! $dailyMessage->is_favorite;
+        $dailyMessage->save();
+        $dailyMessage->setRelation('user', $request->user());
+
+        return response()->json(new DailyMessageResource($dailyMessage));
+    }
+
+    public function indexCheckins(Request $request): JsonResponse
+    {
+        $limit = min(60, max(1, (int) $request->query('limit', 30)));
+
+        $checkins = $request->user()
+            ->dailyCheckins()
+            ->orderByDesc('checkin_date')
+            ->limit($limit)
+            ->get();
+
+        return response()->json([
+            'data' => DailyCheckinResource::collection($checkins),
+        ]);
+    }
+
+    public function storeCheckin(StoreDailyCheckinRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $user = $request->user();
+        $date = $validated['checkin_date'] ?? now()->toDateString();
+
+        $checkin = $user->dailyCheckins()
+            ->whereDate('checkin_date', $date)
+            ->first();
+
+        if ($checkin) {
+            $checkin->update([
+                'mood' => $validated['mood'],
+                'note' => $validated['note'] ?? null,
+            ]);
+
+            return response()->json(new DailyCheckinResource($checkin->fresh()));
+        }
+
+        $checkin = $user->dailyCheckins()->create([
+            'mood' => $validated['mood'],
+            'note' => $validated['note'] ?? null,
+            'checkin_date' => $date,
+        ]);
+
+        return response()->json(new DailyCheckinResource($checkin), 201);
+    }
+}

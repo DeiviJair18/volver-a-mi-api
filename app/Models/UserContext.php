@@ -10,9 +10,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id',
     'raw_story',
-    'ai_summary',
+    'situation',
+    'main_difficulty',
+    'recurring_thoughts',
     'triggers',
+    'emotional_need',
     'goal',
+    'ai_summary',
 ])]
 class UserContext extends Model
 {
@@ -27,6 +31,12 @@ class UserContext extends Model
     {
         return [
             'raw_story' => 'encrypted',
+            'situation' => 'encrypted',
+            'main_difficulty' => 'encrypted',
+            'recurring_thoughts' => 'encrypted',
+            'triggers' => 'encrypted',
+            'emotional_need' => 'encrypted',
+            'goal' => 'encrypted',
             'ai_summary' => 'encrypted',
         ];
     }

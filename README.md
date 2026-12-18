@@ -1,58 +1,118 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Volver a Mí — API REST (Laravel + Sanctum)
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Backend API REST para la aplicación móvil **Volver a Mí** (acompañamiento emocional tras una ruptura amorosa con IA contextual, mensajes diarios, check-ins y comunidad anónima/cuidada).
 
-## About Laravel
+## Requisitos
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- PHP 8.3+ (XAMPP)
+- Composer
+- MySQL / MariaDB (XAMPP en `127.0.0.1:3306`)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Instalación y puesta en marcha en XAMPP
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+1. **Inicia MySQL** desde el Panel de Control de XAMPP.
+2. **Crea la base de datos** `volver_a_mi` (si no existe):
+   ```powershell
+   & "C:\xampp\mysql\bin\mysql.exe" -h 127.0.0.1 -P 3306 -u root -e "CREATE DATABASE IF NOT EXISTS volver_a_mi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   ```
+3. **Instala dependencias y configura `.env`**:
+   ```powershell
+   composer install
+   Copy-Item .env.example .env
+   php artisan key:generate
+   ```
+4. **Verifica las variables de entorno** en `.env`:
+   ```env
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=volver_a_mi
+   DB_USERNAME=root
+   DB_PASSWORD=
 
-## Learning Laravel
+   AI_PROVIDER=gemini
+   AI_API_KEY=
+   AI_MODEL=gemini-2.5-flash
+   GOOGLE_CLIENT_ID=
+   ```
+   > Si `AI_API_KEY` queda vacía, `App\Services\AiCompanionService` usa un **modo fallback local** con respuestas empáticas coherentes y personalizadas para pruebas locales y desarrollo en Flutter sin bloqueos.
+5. **Ejecuta migraciones y seeders**:
+   ```powershell
+   php artisan migrate:fresh --seed
+   ```
+6. **Levanta el servidor local**:
+   ```powershell
+   php artisan serve
+   ```
+   - Local / Postman / Flutter Web: `http://127.0.0.1:8000`
+   - Emulador Android: `http://10.0.2.2:8000` (ejecuta `php artisan serve --host=0.0.0.0 --port=8000` si conectas desde emulador o red local)
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+## Usuario QA precargado
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+| Campo | Valor |
+| --- | --- |
+| Email | `qa@volverami.local` |
+| Contraseña | `Password123!` |
+| Estado | Onboarding completado, Día 1 hace 12 días, contexto cifrado, mensaje diario, check-ins y 1 conversación con historial |
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+También se crean dos usuarios adicionales (`sofia@volverami.local` y `mateo@volverami.local`, contraseña `Password123!`) y 3 publicaciones de comunidad (1 anónima y 2 con nombre), con comentarios y reacciones.
 
-## Agentic Development
+## Endpoints REST
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+Todas las rutas bajo `/api/*` devuelven siempre JSON con códigos HTTP estándar (`200`, `201`, `401`, `403`, `404`, `422`). Las rutas protegidas requieren cabecera `Authorization: Bearer <token>`.
 
-```bash
-composer require laravel/boost --dev
+### Públicos
+- `GET /api/health` — Estado de salud del servicio.
+- `POST /api/auth/register` — Registro (`name`, `email`, `password`, `password_confirmation`, `consent_accepted`).
+- `POST /api/auth/login` — Inicio de sesión (`email`, `password`).
+- `POST /api/auth/google` — Inicio de sesión/registro con Google (`id_token`, `consent_accepted?`).
 
-php artisan boost:install
+### Cuenta (`auth:sanctum`)
+- `POST /api/auth/logout` — Revoca el token actual.
+- `GET /api/auth/me` — Perfil actual (incluye `days_since_start` y `has_onboarding`).
+- `DELETE /api/auth/account` — Elimina definitivamente la cuenta y todos sus datos por cascada.
+
+### Onboarding y Contexto Emocional (`auth:sanctum`)
+- `POST /api/onboarding` — Analiza `raw_story` con IA, guarda `user_contexts` cifrado y marca `onboarding_completed_at`.
+- `GET /api/context` — Obtiene el contexto privado del usuario autenticado.
+- `PUT /api/context` — Edita los campos estructurados del contexto.
+- `POST /api/journey/start-date` — Guarda o actualiza "Mi Día 1" (`journey_start_date`) y devuelve `days_since_start`.
+
+### Inicio y Progreso Diario (`auth:sanctum`)
+- `GET /api/daily-message` — Devuelve o genera el mensaje del día (incluye `day_number`).
+- `PATCH /api/daily-message/{id}/favorite` — Alterna `is_favorite`.
+- `GET /api/checkins` — Lista últimos check-ins del usuario.
+- `POST /api/checkins` — Crea o actualiza el check-in del día (`mood`, `note`).
+
+### Apoyo IA — Chat Contextual (`auth:sanctum`)
+- `GET /api/conversations` — Lista conversaciones del usuario con su último mensaje.
+- `POST /api/conversations` — Crea una nueva conversación.
+- `GET /api/conversations/{id}/messages` — Lista mensajes ordenados (verifica pertenencia, `403` si no corresponde).
+- `POST /api/conversations/{id}/messages` — Guarda el mensaje del usuario, genera respuesta contextual con los últimos 12 mensajes + perfil + `user_context` y devuelve ambos.
+
+### Comunidad (`auth:sanctum`)
+- `GET /api/posts?scope=all|mine&per_page=15` — Listado paginado con `reactions_count`, `comments_count`, `reacted_by_me` y `is_mine`.
+- `POST /api/posts` — Crea publicación (`title?`, `content`, `is_anonymous`).
+- `GET /api/posts/{id}` — Detalle con comentarios.
+- `DELETE /api/posts/{id}` — Elimina publicación (solo autor, `403` si no).
+- `POST /api/posts/{id}/comments` — Comenta publicación (`content`, `is_anonymous`).
+- `POST /api/posts/{id}/reactions` — Toggle de reacción (`type`: `support` | `relate`).
+- `POST /api/posts/{id}/report` — Registra reporte (`reason`) evitando duplicados por usuario.
+
+> **Privacidad en publicaciones y comentarios anónimos**: Cuando `is_anonymous` es `true`, la API devuelve `author.name = "Anónimo"` y omite por completo `user_id`, `email` y `avatar_url` del autor, usando el booleano `is_mine` para el control de borrado en el frontend.
+
+## Pruebas con Postman
+
+Importa la colección incluida en:
+- `docs/volver_a_mi_api.postman_collection.json`
+
+Pasos rápidos:
+1. Importa el archivo JSON en Postman.
+2. Ejecuta **POST /api/auth/login (Usuario QA)**: el script de prueba guarda automáticamente el token en la variable de colección `{{token}}`.
+3. Prueba el resto de endpoints protegidos directamente.
+
+## Tests automatizados
+
+```powershell
+php artisan test
 ```
-
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).

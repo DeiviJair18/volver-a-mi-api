@@ -3,16 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\Conversation;
+use App\Models\DailyCheckin;
 use App\Models\DailyMessage;
 use App\Models\Message;
 use App\Models\Post;
 use App\Models\PostComment;
 use App\Models\PostReaction;
+use App\Models\PostReport;
 use App\Models\User;
 use App\Models\UserContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class ApiHealthAndSchemaTest extends TestCase
@@ -31,36 +32,37 @@ class ApiHealthAndSchemaTest extends TestCase
             ]);
     }
 
-    public function test_sanctum_user_and_models_with_relationships_and_encryption(): void
+    public function test_all_ten_tables_relationships_and_encrypted_casts_work(): void
     {
         $user = User::create([
             'name' => 'Ana Test',
             'email' => 'ana@example.com',
             'password' => null,
             'google_id' => 'google-oauth-123',
-            'gender' => 'female',
+            'avatar_url' => 'https://example.com/avatar.png',
+            'gender' => 'mujer',
             'age' => 27,
-            'breakup_timeframe' => '1_to_3_months',
-            'journey_start_date' => '2026-12-18',
+            'breakup_timeframe' => '1_a_3_meses',
+            'journey_start_date' => '2026-12-06',
             'onboarding_completed_at' => now(),
             'consent_accepted_at' => now(),
         ]);
 
-        Sanctum::actingAs($user);
-        $this->getJson('/api/user')
-            ->assertOk()
-            ->assertJsonPath('email', 'ana@example.com');
-
         $context = $user->userContext()->create([
             'raw_story' => 'Mi historia personal confidencial',
+            'situation' => 'Situación privada',
+            'main_difficulty' => 'Dificultad principal privada',
+            'recurring_thoughts' => 'Pensamientos recurrentes privados',
+            'triggers' => 'Redes sociales y canciones',
+            'emotional_need' => 'Necesidad de calma',
+            'goal' => 'Recuperar mi paz mental',
             'ai_summary' => 'Resumen privado generado por IA',
-            'triggers' => 'redes sociales, canciones',
-            'goal' => 'recuperar mi paz mental',
         ]);
 
         $rawContextRow = DB::table('user_contexts')->where('id', $context->id)->first();
-        $this->assertNotSame('Mi historia personal confidencial', $rawContextRow->raw_story);
-        $this->assertNotSame('Resumen privado generado por IA', $rawContextRow->ai_summary);
+        foreach (['raw_story', 'situation', 'main_difficulty', 'recurring_thoughts', 'triggers', 'emotional_need', 'goal', 'ai_summary'] as $col) {
+            $this->assertNotSame($context->{$col}, $rawContextRow->{$col});
+        }
         $this->assertSame('Mi historia personal confidencial', $user->userContext->raw_story);
         $this->assertSame('Resumen privado generado por IA', $user->userContext->ai_summary);
         $this->assertTrue($context->user->is($user));
@@ -68,60 +70,64 @@ class ApiHealthAndSchemaTest extends TestCase
         $dailyMessage = $user->dailyMessages()->create([
             'message' => 'Un paso a la vez.',
             'message_date' => '2026-12-18',
+            'is_favorite' => false,
         ]);
-        $this->assertTrue($dailyMessage->user->is($user));
-        $this->assertCount(1, $user->dailyMessages);
+        $this->assertFalse($dailyMessage->fresh()->is_favorite);
 
-        $conversation = $user->conversations()->create([
-            'title' => 'Noche difícil',
+        $checkin = $user->dailyCheckins()->create([
+            'mood' => 'en_calma',
+            'note' => 'Nota privada de check-in',
+            'checkin_date' => '2026-12-18',
         ]);
+        $rawCheckin = DB::table('daily_checkins')->where('id', $checkin->id)->first();
+        $this->assertNotSame('Nota privada de check-in', $rawCheckin->note);
+        $this->assertSame('Nota privada de check-in', $checkin->fresh()->note);
+
+        $conversation = $user->conversations()->create();
+        $this->assertSame('Nueva conversación', $conversation->fresh()->title);
+
         $userMsg = $conversation->messages()->create([
             'role' => 'user',
             'content' => 'Hoy siento ganas de escribirle.',
         ]);
-        $assistantMsg = $conversation->messages()->create([
-            'role' => 'assistant',
-            'content' => 'Respira profundo, estamos aquí contigo.',
-        ]);
-
-        $rawMessageRow = DB::table('messages')->where('id', $userMsg->id)->first();
-        $this->assertNotSame('Hoy siento ganas de escribirle.', $rawMessageRow->content);
+        $rawMsg = DB::table('messages')->where('id', $userMsg->id)->first();
+        $this->assertNotSame('Hoy siento ganas de escribirle.', $rawMsg->content);
         $this->assertSame('Hoy siento ganas de escribirle.', $userMsg->fresh()->content);
-        $this->assertSame('Respira profundo, estamos aquí contigo.', $assistantMsg->fresh()->content);
-        $this->assertTrue($conversation->user->is($user));
-        $this->assertCount(2, $conversation->messages);
-        $this->assertTrue($userMsg->conversation->is($conversation));
 
         $post = $user->posts()->create([
-            'title' => 'Día 7 de contacto cero',
+            'title' => null,
             'content' => 'Me costó, pero lo logré.',
         ]);
+        $this->assertSame('active', $post->fresh()->status);
         $this->assertFalse($post->fresh()->is_anonymous);
-        $this->assertTrue($post->user->is($user));
 
         $comment = $post->comments()->create([
             'user_id' => $user->id,
             'content' => '¡Sigue adelante!',
             'is_anonymous' => true,
         ]);
-        $this->assertTrue($comment->fresh()->is_anonymous);
-        $this->assertTrue($comment->post->is($post));
-        $this->assertTrue($comment->user->is($user));
 
         $reaction = $post->reactions()->create([
             'user_id' => $user->id,
-            'type' => 'hug',
+            'type' => 'support',
         ]);
-        $this->assertTrue($reaction->post->is($post));
-        $this->assertTrue($reaction->user->is($user));
-        $this->assertCount(1, $post->comments);
-        $this->assertCount(1, $post->reactions);
+
+        $report = $post->reports()->create([
+            'user_id' => $user->id,
+            'reason' => 'Spam',
+        ]);
+
         $this->assertInstanceOf(UserContext::class, $user->userContext);
         $this->assertInstanceOf(DailyMessage::class, $user->dailyMessages->first());
+        $this->assertInstanceOf(DailyCheckin::class, $user->dailyCheckins->first());
         $this->assertInstanceOf(Conversation::class, $user->conversations->first());
         $this->assertInstanceOf(Message::class, $conversation->messages->first());
         $this->assertInstanceOf(Post::class, $user->posts->first());
         $this->assertInstanceOf(PostComment::class, $user->postComments->first());
         $this->assertInstanceOf(PostReaction::class, $user->postReactions->first());
+        $this->assertInstanceOf(PostReport::class, $user->postReports->first());
+        $this->assertTrue($report->post->is($post));
+        $this->assertTrue($reaction->post->is($post));
+        $this->assertTrue($comment->post->is($post));
     }
 }

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'user_id',
     'message',
     'message_date',
+    'is_favorite',
 ])]
 class DailyMessage extends Model
 {
@@ -25,6 +26,7 @@ class DailyMessage extends Model
     {
         return [
             'message_date' => 'date',
+            'is_favorite' => 'boolean',
         ];
     }
 

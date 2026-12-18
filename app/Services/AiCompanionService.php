@@ -1,0 +1,523 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use App\Models\UserContext;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+class AiCompanionService
+{
+    private const SYSTEM_RULES = <<<'TEXT'
+Eres el acompañante emocional de "Volver a Mí", una aplicación de acompañamiento para personas que están atravesando una ruptura amorosa.
+REGLAS ESTRICTAS E INQUEBRANTABLES:
+1. No diagnostiques trastornos ni reemplaces la terapia psicológica o atención médica profesional.
+2. No afirmes ni supongas qué siente, piensa o hará la ex pareja ni otras personas.
+3. No fomentes dependencia emocional hacia la IA; promueve la autonomía emocional, el autocuidado y los vínculos humanos reales.
+4. Si detectas señales de riesgo, desesperanza severa o autolesión, ofrece contención cálida inmediata y recomienda buscar ayuda humana, profesional o de emergencias.
+5. Responde siempre en español claro, cercano, respetuoso y empático, evitando clichés vacíos.
+TEXT;
+
+    private string $provider;
+
+    private ?string $apiKey;
+
+    private string $model;
+
+    public function __construct()
+    {
+        $this->provider = (string) config('services.ai.provider', 'gemini');
+        $this->apiKey = config('services.ai.api_key');
+        $this->model = (string) config('services.ai.model', 'gemini-2.5-flash');
+    }
+
+    /**
+     * Analiza la historia inicial del usuario y devuelve campos estructurados.
+     *
+     * @return array{
+     *     situation: string,
+     *     main_difficulty: string,
+     *     recurring_thoughts: string,
+     *     triggers: string,
+     *     emotional_need: string,
+     *     goal: string,
+     *     ai_summary: string
+     * }
+     */
+    public function analyzeStory(User $user, string $rawStory): array
+    {
+        if (! $this->hasApiKey()) {
+            return $this->fallbackAnalyzeStory($user, $rawStory);
+        }
+
+        $profile = $this->formatUserProfile($user);
+        $prompt = <<<PROMPT
+Analiza con empatía la historia de ruptura de esta persona y extrae un resumen estructurado en español.
+Devuelve EXCLUSIVAMENTE un objeto JSON válido con exactamente estas 7 claves de texto:
+- situation
+- main_difficulty
+- recurring_thoughts
+- triggers
+- emotional_need
+- goal
+- ai_summary
+
+Perfil del usuario:
+{$profile}
+
+Historia compartida:
+"{$rawStory}"
+PROMPT;
+
+        $response = $this->callAiProvider(self::SYSTEM_RULES, [
+            ['role' => 'user', 'content' => $prompt],
+        ], expectJson: true);
+
+        if ($response !== null) {
+            $parsed = $this->decodeStructuredJson($response);
+            if ($parsed !== null) {
+                return $parsed;
+            }
+        }
+
+        return $this->fallbackAnalyzeStory($user, $rawStory);
+    }
+
+    /**
+     * Genera una reflexión motivacional diaria breve (1-2 oraciones).
+     */
+    public function generateDailyMessage(User $user, ?UserContext $context, int $dayNumber): string
+    {
+        $safeDay = max(1, $dayNumber);
+
+        if (! $this->hasApiKey()) {
+            return $this->fallbackDailyMessage($user, $context, $safeDay);
+        }
+
+        $profile = $this->formatUserProfile($user);
+        $contextBlock = $this->formatUserContext($context);
+
+        $prompt = <<<PROMPT
+Genera UNA reflexión breve de acompañamiento diario en español (entre 1 y 2 oraciones, máximo 45 palabras) para el Día {$safeDay} del proceso de esta persona.
+Debe sentirse cálida, personalizada según su etapa y objetivo, realista y sin clichés vacíos. Devuelve solo el texto del mensaje, sin comillas ni prefijos.
+
+Perfil:
+{$profile}
+
+Contexto:
+{$contextBlock}
+PROMPT;
+
+        $response = $this->callAiProvider(self::SYSTEM_RULES, [
+            ['role' => 'user', 'content' => $prompt],
+        ]);
+
+        if ($response !== null && trim($response) !== '') {
+            return trim(trim($response), "\"' ");
+        }
+
+        return $this->fallbackDailyMessage($user, $context, $safeDay);
+    }
+
+    /**
+     * Responde en el chat contextual usando el perfil, user_context y los últimos 12 mensajes.
+     *
+     * @param  array<int, array{role: string, content: string}>  $recentMessages
+     */
+    public function reply(User $user, ?UserContext $context, array $recentMessages, string $userMessage): string
+    {
+        $trimmedHistory = array_slice($recentMessages, -12);
+
+        if ($this->detectsCrisisSignal($userMessage)) {
+            return $this->crisisResponse($user);
+        }
+
+        if (! $this->hasApiKey()) {
+            return $this->fallbackReply($user, $context, $trimmedHistory, $userMessage);
+        }
+
+        $systemInstruction = self::SYSTEM_RULES."\n\n"
+            ."CONTEXTO DE LA PERSONA (úsalo con tacto sin repetirlo mecánicamente):\n"
+            .$this->formatUserProfile($user)."\n"
+            .$this->formatUserContext($context);
+
+        $conversationTurns = [];
+        foreach ($trimmedHistory as $item) {
+            $role = ($item['role'] ?? 'user') === 'assistant' ? 'assistant' : 'user';
+            $content = (string) ($item['content'] ?? '');
+            if ($content !== '') {
+                $conversationTurns[] = ['role' => $role, 'content' => $content];
+            }
+        }
+
+        $lastTurn = end($conversationTurns);
+        if (! is_array($lastTurn) || $lastTurn['role'] !== 'user' || $lastTurn['content'] !== $userMessage) {
+            $conversationTurns[] = ['role' => 'user', 'content' => $userMessage];
+        }
+
+        $response = $this->callAiProvider($systemInstruction, $conversationTurns);
+
+        if ($response !== null && trim($response) !== '') {
+            return trim($response);
+        }
+
+        return $this->fallbackReply($user, $context, $trimmedHistory, $userMessage);
+    }
+
+    private function hasApiKey(): bool
+    {
+        return is_string($this->apiKey) && trim($this->apiKey) !== '';
+    }
+
+    /**
+     * @param  array<int, array{role: string, content: string}>  $messages
+     */
+    private function callAiProvider(string $systemPrompt, array $messages, bool $expectJson = false): ?string
+    {
+        try {
+            if ($this->provider === 'gemini') {
+                return $this->callGemini($systemPrompt, $messages, $expectJson);
+            }
+
+            if ($this->provider === 'openai') {
+                return $this->callOpenAi($systemPrompt, $messages, $expectJson);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('AiCompanionService provider request failed; falling back to local mode.', [
+                'provider' => $this->provider,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<int, array{role: string, content: string}>  $messages
+     */
+    private function callGemini(string $systemPrompt, array $messages, bool $expectJson): ?string
+    {
+        $contents = array_map(static function (array $msg): array {
+            return [
+                'role' => $msg['role'] === 'assistant' ? 'model' : 'user',
+                'parts' => [
+                    ['text' => $msg['content']],
+                ],
+            ];
+        }, $messages);
+
+        $payload = [
+            'systemInstruction' => [
+                'parts' => [
+                    ['text' => $systemPrompt],
+                ],
+            ],
+            'contents' => $contents,
+            'generationConfig' => [
+                'temperature' => $expectJson ? 0.3 : 0.7,
+            ],
+        ];
+
+        if ($expectJson) {
+            $payload['generationConfig']['responseMimeType'] = 'application/json';
+        }
+
+        $url = sprintf(
+            'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s',
+            urlencode($this->model),
+            urlencode((string) $this->apiKey),
+        );
+
+        $response = Http::timeout(20)->post($url, $payload);
+
+        if (! $response->successful()) {
+            Log::warning('Gemini API returned non-success status.', [
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        return data_get($response->json(), 'candidates.0.content.parts.0.text');
+    }
+
+    /**
+     * @param  array<int, array{role: string, content: string}>  $messages
+     */
+    private function callOpenAi(string $systemPrompt, array $messages, bool $expectJson): ?string
+    {
+        $chatMessages = array_merge(
+            [['role' => 'system', 'content' => $systemPrompt]],
+            $messages,
+        );
+
+        $payload = [
+            'model' => $this->model,
+            'messages' => $chatMessages,
+            'temperature' => $expectJson ? 0.3 : 0.7,
+        ];
+
+        if ($expectJson) {
+            $payload['response_format'] = ['type' => 'json_object'];
+        }
+
+        $response = Http::withToken((string) $this->apiKey)
+            ->timeout(20)
+            ->post('https://api.openai.com/v1/chat/completions', $payload);
+
+        if (! $response->successful()) {
+            Log::warning('OpenAI API returned non-success status.', [
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        return data_get($response->json(), 'choices.0.message.content');
+    }
+
+    /**
+     * @return array{
+     *     situation: string,
+     *     main_difficulty: string,
+     *     recurring_thoughts: string,
+     *     triggers: string,
+     *     emotional_need: string,
+     *     goal: string,
+     *     ai_summary: string
+     * }|null
+     */
+    private function decodeStructuredJson(string $raw): ?array
+    {
+        $clean = trim($raw);
+        $clean = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $clean) ?? $clean;
+
+        $decoded = json_decode($clean, true);
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        $keys = [
+            'situation',
+            'main_difficulty',
+            'recurring_thoughts',
+            'triggers',
+            'emotional_need',
+            'goal',
+            'ai_summary',
+        ];
+
+        $result = [];
+        foreach ($keys as $key) {
+            if (! isset($decoded[$key]) || ! is_string($decoded[$key]) || trim($decoded[$key]) === '') {
+                return null;
+            }
+            $result[$key] = trim($decoded[$key]);
+        }
+
+        return $result;
+    }
+
+    private function formatUserProfile(User $user): string
+    {
+        $parts = [
+            'Nombre: '.$user->name,
+        ];
+
+        if ($user->age !== null) {
+            $parts[] = 'Edad: '.$user->age.' años';
+        }
+
+        if ($user->gender) {
+            $parts[] = 'Género: '.$this->humanizeGender($user->gender);
+        }
+
+        if ($user->breakup_timeframe) {
+            $parts[] = 'Tiempo desde la ruptura: '.$this->humanizeTimeframe($user->breakup_timeframe);
+        }
+
+        $days = $user->daysSinceStart();
+        if ($days !== null) {
+            $parts[] = 'Día actual de proceso: Día '.$days;
+        }
+
+        return implode(' | ', $parts);
+    }
+
+    private function formatUserContext(?UserContext $context): string
+    {
+        if (! $context) {
+            return 'Sin ficha de contexto registrada todavía.';
+        }
+
+        $lines = array_filter([
+            $context->situation ? 'Situación: '.$context->situation : null,
+            $context->main_difficulty ? 'Dificultad principal: '.$context->main_difficulty : null,
+            $context->recurring_thoughts ? 'Pensamientos recurrentes: '.$context->recurring_thoughts : null,
+            $context->triggers ? 'Detonantes: '.$context->triggers : null,
+            $context->emotional_need ? 'Necesidad emocional: '.$context->emotional_need : null,
+            $context->goal ? 'Objetivo personal: '.$context->goal : null,
+            $context->ai_summary ? 'Resumen: '.$context->ai_summary : null,
+        ]);
+
+        return $lines === [] ? 'Sin detalles adicionales.' : implode("\n", $lines);
+    }
+
+    /**
+     * @return array{
+     *     situation: string,
+     *     main_difficulty: string,
+     *     recurring_thoughts: string,
+     *     triggers: string,
+     *     emotional_need: string,
+     *     goal: string,
+     *     ai_summary: string
+     * }
+     */
+    private function fallbackAnalyzeStory(User $user, string $rawStory): array
+    {
+        $firstName = Str::before(trim($user->name), ' ');
+        $timeframe = $this->humanizeTimeframe($user->breakup_timeframe);
+        $lower = Str::lower($rawStory);
+
+        $triggers = [];
+        if (Str::contains($lower, ['redes', 'instagram', 'whatsapp', 'estado', 'foto', 'fotos'])) {
+            $triggers[] = 'revisar redes sociales o fotos pasadas';
+        }
+        if (Str::contains($lower, ['noche', 'noches', 'dormir', 'soledad', 'solo', 'sola'])) {
+            $triggers[] = 'los momentos de silencio por la noche';
+        }
+        if (Str::contains($lower, ['escribir', 'mensaje', 'llamar', 'contacto'])) {
+            $triggers[] = 'el impulso de retomar contacto';
+        }
+        if (Str::contains($lower, ['canción', 'música', 'lugar', 'lugares', 'recuerdo'])) {
+            $triggers[] = 'lugares, canciones o recuerdos compartidos';
+        }
+        if ($triggers === []) {
+            $triggers[] = 'recuerdos cotidianos y momentos de baja energía emocional';
+        }
+
+        $difficulty = Str::contains($lower, ['ansiedad', 'ansios', 'pecho', 'dormir'])
+            ? 'Sostener la ansiedad y los momentos de inquietud sin actuar por impulso.'
+            : (Str::contains($lower, ['escribir', 'buscar', 'mensaje', 'contacto'])
+                ? 'Mantener límites sanos y sostener el contacto cero cuando aparece la nostalgia.'
+                : 'Procesar la ausencia cotidiana y recuperar estabilidad en la rutina diaria.');
+
+        $recurring = Str::contains($lower, ['culpa', 'error', 'hubiera', 'si yo'])
+            ? 'Repasar escenarios pasados preguntándose qué se pudo haber hecho distinto.'
+            : 'Volver mentalmente a los recuerdos de la relación y buscar respuestas sobre el cierre.';
+
+        $need = 'Sentir validación sin juicios, calma práctica para el día a día y espacio seguro para expresar lo que duele.';
+        $goal = 'Recuperar tranquilidad emocional, fortalecer la autoestima y reconstruir una rutina propia paso a paso.';
+        $situation = "Proceso de duelo tras una ruptura ocurrida {$timeframe}.";
+        $summary = "{$firstName} está atravesando una ruptura ({$timeframe}) y busca acompañamiento cercano para transitar esta etapa con mayor claridad, cuidar sus límites y reconectar con su bienestar personal.";
+
+        return [
+            'situation' => $situation,
+            'main_difficulty' => $difficulty,
+            'recurring_thoughts' => $recurring,
+            'triggers' => ucfirst(implode(', ', $triggers)).'.',
+            'emotional_need' => $need,
+            'goal' => $goal,
+            'ai_summary' => $summary,
+        ];
+    }
+
+    private function fallbackDailyMessage(User $user, ?UserContext $context, int $dayNumber): string
+    {
+        $firstName = Str::before(trim($user->name), ' ');
+        $goalHint = $context?->goal
+            ? 'Cada pequeño cuidado de hoy te acerca a tu propósito de recuperar tu paz.'
+            : 'No necesitas resolver todo hoy; basta con tratarte con paciencia en este paso.';
+
+        $templates = [
+            "{$firstName}, en tu Día {$dayNumber} recuerda que sanar no es lineal: avanzar con calma también cuenta. {$goalHint}",
+            "Día {$dayNumber}, {$firstName}: elegir cuidarte incluso cuando la nostalgia aparece es una forma real de valentía. Permítete ir un paso a la vez hoy.",
+            "{$firstName}, hoy en tu Día {$dayNumber} date permiso de descansar de las preguntas sin respuesta y volver tu atención a lo que sí te sostiene.",
+            "Llegas al Día {$dayNumber}, {$firstName}, y cada límite que respetas contigo misma o contigo mismo fortalece tu tranquilidad. Hoy elige un gesto pequeño solo para ti.",
+        ];
+
+        return $templates[($dayNumber - 1) % count($templates)];
+    }
+
+    /**
+     * @param  array<int, array{role: string, content: string}>  $history
+     */
+    private function fallbackReply(User $user, ?UserContext $context, array $history, string $userMessage): string
+    {
+        $firstName = Str::before(trim($user->name), ' ');
+        $lower = Str::lower($userMessage);
+
+        if (Str::contains($lower, ['escribirle', 'mandarle', 'mensaje', 'llamarle', 'buscarle', 'buscarla', 'buscarlo'])) {
+            return "Gracias por contármelo antes de actuar, {$firstName}. Cuando el impulso de escribir aparece tan fuerte, suele ser una señal de que necesitas alivio y cercanía, no necesariamente una respuesta externa. ¿Qué te parece pausar 10 minutos, tomar un vaso de agua y escribir aquí lo que te gustaría sacar de tu pecho, o apoyarte en alguien de tu confianza hoy?";
+        }
+
+        if (Str::contains($lower, ['piensa', 'siente', 'me extraña', 'volverá', 'quiere'])) {
+            return "Entiendo lo difícil que es convivir con esa incertidumbre, {$firstName}. No puedo saber ni afirmar qué siente o piensa la otra persona, pero sí podemos enfocarnos en cómo te estás sintiendo tú ahora mismo y qué te ayudaría a recuperar un poco de calma hoy.";
+        }
+
+        if (Str::contains($lower, ['triste', 'llorar', 'dolor', 'duele', 'vacío', 'vacio', 'ansiedad', 'ansioso', 'ansiosa'])) {
+            $goalLine = $context?->goal
+                ? ' Recuerda que estás trabajando paso a paso en tu bienestar personal y no tienes que atravesar esto en soledad.'
+                : '';
+
+            return "Siento mucho que hoy esté pesando tanto, {$firstName}. Lo que estás sintiendo tiene sentido en medio de una ruptura, y darte espacio para nombrarlo ya es una forma de cuidarte.{$goalLine} Si quieres, cuéntame qué detonó esta sensación hoy o qué actividad sencilla te suele ayudar a bajar un poco la intensidad.";
+        }
+
+        $turnCount = count($history);
+        $continuity = $turnCount > 2
+            ? 'He estado siguiendo lo que me compartes y valoro mucho tu honestidad.'
+            : 'Gracias por abrir este espacio para expresar cómo te sientes.';
+
+        return "{$firstName}, {$continuity} Atravesar esta etapa toma tiempo y cada día tiene matices distintos. Recuerda que este espacio es solo un apoyo complementario y que contar con personas de confianza o un profesional siempre suma; ¿qué es lo que más pesa en tu mente en este momento para que lo ordenemos juntos?";
+    }
+
+    private function detectsCrisisSignal(string $text): bool
+    {
+        $lower = Str::lower($text);
+
+        return Str::contains($lower, [
+            'suicid',
+            'matarme',
+            'quitarme la vida',
+            'no quiero vivir',
+            'hacerme daño',
+            'hacerme dano',
+            'autolesion',
+            'autolesión',
+            'acabar con todo',
+        ]);
+    }
+
+    private function crisisResponse(User $user): string
+    {
+        $firstName = Str::before(trim($user->name), ' ');
+
+        return "{$firstName}, siento muchísimo que estés cargando con tanto dolor en este momento y me alegra que lo hayas expresado. No tienes que atravesar esto a solas y tu bienestar importa mucho. Como soy una herramienta de acompañamiento digital y no puedo brindar atención de crisis ni reemplazar ayuda profesional, por favor comunícate ahora mismo con una persona de confianza cercana, un profesional de salud mental o la línea de emergencias y prevención del suicidio de tu país para recibir apoyo humano inmediato.";
+    }
+
+    private function humanizeGender(?string $gender): string
+    {
+        return match ($gender) {
+            'mujer' => 'mujer',
+            'hombre' => 'hombre',
+            'no_binario' => 'no binario',
+            'prefiero_no_decir' => 'prefiere no especificar',
+            default => 'no especificado',
+        };
+    }
+
+    private function humanizeTimeframe(?string $timeframe): string
+    {
+        return match ($timeframe) {
+            'esta_semana' => 'esta semana',
+            'menos_1_mes' => 'hace menos de 1 mes',
+            '1_a_3_meses' => 'hace 1 a 3 meses',
+            '3_a_6_meses' => 'hace 3 a 6 meses',
+            'mas_6_meses' => 'hace más de 6 meses',
+            default => 'recientemente',
+        };
+    }
+}
