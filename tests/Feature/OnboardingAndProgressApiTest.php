@@ -24,13 +24,14 @@ class OnboardingAndProgressApiTest extends TestCase
             'age' => 29,
             'breakup_timeframe' => '1_a_3_meses',
             'raw_story' => 'Terminamos hace dos meses y por las noches me cuesta dejar de revisar sus redes sociales y sentir ansiedad.',
-            'journey_start_date' => now()->subDays(5)->toDateString(),
+            'journey_start_date' => now()->toDateString(),
         ]);
 
         $response
             ->assertCreated()
             ->assertJsonPath('user.has_onboarding', true)
-            ->assertJsonPath('user.days_since_start', 6)
+            ->assertJsonPath('user.days_since_start', 1)
+            ->assertJsonPath('user.days_until_start', 0)
             ->assertJsonStructure([
                 'user',
                 'context' => [
@@ -115,10 +116,18 @@ class OnboardingAndProgressApiTest extends TestCase
         // Update journey start date & checkins as original user
         Sanctum::actingAs($user);
         $this->postJson('/api/journey/start-date', [
-            'journey_start_date' => now()->subDays(3)->toDateString(),
+            'journey_start_date' => now()->toDateString(),
         ])
             ->assertOk()
-            ->assertJsonPath('days_since_start', 4);
+            ->assertJsonPath('days_since_start', 1)
+            ->assertJsonPath('days_until_start', 0);
+
+        $this->postJson('/api/journey/start-date', [
+            'journey_start_date' => now()->addDays(3)->toDateString(),
+        ])
+            ->assertOk()
+            ->assertJsonPath('days_since_start', 0)
+            ->assertJsonPath('days_until_start', 3);
 
         $this->postJson('/api/checkins', [
             'mood' => 'en_calma',
@@ -130,5 +139,69 @@ class OnboardingAndProgressApiTest extends TestCase
         $this->getJson('/api/checkins')
             ->assertOk()
             ->assertJsonCount(1, 'data');
+    }
+
+    public function test_journey_start_date_accepts_today_and_future_and_rejects_past_dates(): void
+    {
+        $user = User::factory()->create(['name' => 'Camila Luz']);
+        Sanctum::actingAs($user);
+
+        // Rejects past date on onboarding
+        $this->postJson('/api/onboarding', [
+            'gender' => 'mujer',
+            'age' => 26,
+            'breakup_timeframe' => 'menos_1_mes',
+            'raw_story' => 'Quiero empezar un proceso de sanación paso a paso desde hoy.',
+            'journey_start_date' => now()->subDay()->toDateString(),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['journey_start_date']);
+
+        // Accepts future date on onboarding and exposes days_since_start = 0, days_until_start = 5
+        $futureDate = now()->addDays(5)->toDateString();
+        $this->postJson('/api/onboarding', [
+            'gender' => 'mujer',
+            'age' => 26,
+            'breakup_timeframe' => 'menos_1_mes',
+            'raw_story' => 'Quiero empezar un proceso de sanación paso a paso desde la próxima semana.',
+            'journey_start_date' => $futureDate,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('user.journey_start_date', $futureDate)
+            ->assertJsonPath('user.days_since_start', 0)
+            ->assertJsonPath('user.days_until_start', 5);
+
+        // UserResource via /api/auth/me keeps days_since_start = 0 and days_until_start = 5
+        $this->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('days_since_start', 0)
+            ->assertJsonPath('days_until_start', 5);
+
+        // Rejects past date on /api/journey/start-date
+        $this->postJson('/api/journey/start-date', [
+            'journey_start_date' => now()->subDays(2)->toDateString(),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['journey_start_date']);
+
+        // Accepts today on /api/journey/start-date
+        $today = now()->toDateString();
+        $this->postJson('/api/journey/start-date', [
+            'journey_start_date' => $today,
+        ])
+            ->assertOk()
+            ->assertJsonPath('journey_start_date', $today)
+            ->assertJsonPath('days_since_start', 1)
+            ->assertJsonPath('days_until_start', 0);
+
+        // Accepts future date on /api/journey/start-date
+        $nextWeek = now()->addDays(7)->toDateString();
+        $this->postJson('/api/journey/start-date', [
+            'journey_start_date' => $nextWeek,
+        ])
+            ->assertOk()
+            ->assertJsonPath('journey_start_date', $nextWeek)
+            ->assertJsonPath('days_since_start', 0)
+            ->assertJsonPath('days_until_start', 7);
     }
 }
