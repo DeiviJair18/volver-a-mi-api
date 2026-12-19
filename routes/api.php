@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\DailyProgressController;
+use App\Http\Controllers\Api\InspirationController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\PostController;
 use Illuminate\Support\Facades\Route;
@@ -56,4 +57,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/posts/{post}/comments', [PostController::class, 'storeComment']);
     Route::post('/posts/{post}/reactions', [PostController::class, 'toggleReaction']);
     Route::post('/posts/{post}/report', [PostController::class, 'report']);
+
+    // Inspiración (solo lectura para la app móvil)
+    Route::get('/inspiration', [InspirationController::class, 'index']);
+    Route::get('/inspiration/{inspirationItem}', [InspirationController::class, 'show']);
 });
