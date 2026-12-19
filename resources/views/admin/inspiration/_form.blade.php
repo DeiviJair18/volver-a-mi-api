@@ -1,6 +1,6 @@
 <div class="form-grid">
     <div class="form-group full">
-        <label for="input-url">Enlace de YouTube (video o canal) *</label>
+        <label for="input-url">Enlace (YouTube, TikTok, Instagram, Spotify u otra red) *</label>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <input
                 id="input-url"
@@ -9,7 +9,7 @@
                 maxlength="500"
                 required
                 value="{{ old('url', $item->url) }}"
-                placeholder="https://www.youtube.com/watch?v=... o https://www.youtube.com/@canal"
+                placeholder="https://www.tiktok.com/@... · https://www.youtube.com/... · https://www.instagram.com/..."
                 data-testid="input-url"
                 style="flex:1; min-width:240px;"
             >
@@ -42,20 +42,20 @@
     <div class="form-group">
         <label for="input-type">Tipo *</label>
         <select id="input-type" name="type" required data-testid="input-type">
-            <option value="video" @selected(old('type', $item->type) === 'video')>Video</option>
-            <option value="channel" @selected(old('type', $item->type) === 'channel')>Canal</option>
+            <option value="video" @selected(old('type', $item->type) === 'video')>Video / TikTok / Reel</option>
+            <option value="channel" @selected(old('type', $item->type) === 'channel')>Canal / Perfil / Cuenta</option>
         </select>
     </div>
 
     <div class="form-group">
-        <label for="input-category">Etiqueta / Categoría</label>
+        <label for="input-category">Red / Categoría</label>
         <input
             id="input-category"
             name="category"
             type="text"
             maxlength="80"
             value="{{ old('category', $item->category) }}"
-            placeholder="Ej. Meditación, Psicología, Canal recomendado"
+            placeholder="Ej. TikTok, YouTube, Instagram, Spotify"
             data-testid="input-category"
         >
     </div>
@@ -182,6 +182,12 @@
                 const data = await response.json();
 
                 if (!response.ok) {
+                    if (data.type && (data.type === 'video' || data.type === 'channel')) {
+                        typeSelect.value = data.type;
+                    }
+                    if (data.platform && !categoryInput.value) {
+                        categoryInput.value = data.platform;
+                    }
                     feedback.style.color = '#BA1A1A';
                     feedback.textContent = data.message || 'No se pudieron obtener datos de esta URL.';
                     return;
@@ -191,8 +197,8 @@
                 if (data.type && (data.type === 'video' || data.type === 'channel')) {
                     typeSelect.value = data.type;
                 }
-                if (data.author_name && !categoryInput.value) {
-                    categoryInput.value = data.author_name;
+                if (!categoryInput.value) {
+                    categoryInput.value = data.platform || data.author_name || '';
                 }
                 if (data.thumbnail_url) {
                     thumbInput.value = data.thumbnail_url;

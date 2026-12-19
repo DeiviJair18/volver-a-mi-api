@@ -7,9 +7,9 @@
         <a href="{{ route('admin.inspiration.index') }}" class="btn btn-secondary btn-sm" style="margin-bottom:12px;">
             ← Volver a Canales y Videos
         </a>
-        <h1 style="margin:0; font-size:1.65rem;">Agregar video o canal</h1>
+        <h1 style="margin:0; font-size:1.65rem;">Agregar video, TikTok o canal</h1>
         <p style="margin:4px 0 0; color:var(--muted);">
-            Pega el enlace de YouTube y usa «Obtener datos» para autocompletar título y miniatura.
+            Pega un enlace de YouTube, TikTok, Instagram, Spotify u otra red y usa «Obtener datos» para autocompletar.
         </p>
     </div>
 

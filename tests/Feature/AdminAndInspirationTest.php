@@ -139,6 +139,15 @@ class AdminAndInspirationTest extends TestCase
                 'author_name' => 'Canal Calma',
                 'thumbnail_url' => 'https://i.ytimg.com/vi/abc123/hqdefault.jpg',
             ], 200),
+            'https://www.tiktok.com/oembed*' => Http::response([
+                'title' => '3 hábitos para sanar una ruptura',
+                'author_name' => 'psicologa_calma',
+                'thumbnail_url' => 'https://p16-sign.tiktokcdn.com/thumb.jpeg',
+            ], 200),
+            'https://www.instagram.com/psicologia_calma/' => Http::response(
+                '<html><head><meta property="og:title" content="Psicología en Calma (@psicologia_calma)" /><meta property="og:image" content="https://cdn.instagram.com/profile.jpg" /></head><body></body></html>',
+                200,
+            ),
             'https://ejemplo.org/canal-bienestar' => Http::response(
                 '<html><head><meta property="og:title" content="Canal Bienestar OG" /><meta property="og:image" content="https://ejemplo.org/thumb.jpg" /><meta property="og:description" content="Recursos de bienestar" /></head><body></body></html>',
                 200,
@@ -153,10 +162,33 @@ class AdminAndInspirationTest extends TestCase
             ->assertJsonPath('title', 'Meditación para soltar')
             ->assertJsonPath('author_name', 'Canal Calma')
             ->assertJsonPath('thumbnail_url', 'https://i.ytimg.com/vi/abc123/hqdefault.jpg')
+            ->assertJsonPath('platform', 'YouTube')
             ->assertJsonPath('type', 'video')
             ->assertJsonPath('source', 'youtube_oembed');
 
-        // 2) OpenGraph fallback
+        // 2) TikTok oEmbed
+        $this->postJson('/admin/inspiration/fetch-metadata', [
+            'url' => 'https://www.tiktok.com/@psicologa_calma/video/7400000000000000001',
+        ])
+            ->assertOk()
+            ->assertJsonPath('title', '3 hábitos para sanar una ruptura')
+            ->assertJsonPath('author_name', 'psicologa_calma')
+            ->assertJsonPath('thumbnail_url', 'https://p16-sign.tiktokcdn.com/thumb.jpeg')
+            ->assertJsonPath('platform', 'TikTok')
+            ->assertJsonPath('type', 'video')
+            ->assertJsonPath('source', 'tiktok_oembed');
+
+        // 3) Instagram profile via OpenGraph (inferred as channel)
+        $this->postJson('/admin/inspiration/fetch-metadata', [
+            'url' => 'https://www.instagram.com/psicologia_calma/',
+        ])
+            ->assertOk()
+            ->assertJsonPath('title', 'Psicología en Calma (@psicologia_calma)')
+            ->assertJsonPath('platform', 'Instagram')
+            ->assertJsonPath('type', 'channel')
+            ->assertJsonPath('source', 'open_graph');
+
+        // 4) Generic website OpenGraph fallback
         $this->postJson('/admin/inspiration/fetch-metadata', [
             'url' => 'https://ejemplo.org/canal-bienestar',
         ])

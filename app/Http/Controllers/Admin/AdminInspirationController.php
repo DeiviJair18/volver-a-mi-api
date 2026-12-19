@@ -65,6 +65,7 @@ class AdminInspirationController extends Controller
     public function store(StoreInspirationItemRequest $request): RedirectResponse
     {
         $validated = $request->validated();
+        $platform = $this->detectPlatformFromUrl($validated['url']);
 
         InspirationItem::create([
             'author_id' => $request->user()->id,
@@ -72,7 +73,7 @@ class AdminInspirationController extends Controller
             'url' => $validated['url'],
             'title' => $validated['title'],
             'thumbnail_url' => $validated['thumbnail_url'] ?? null,
-            'category' => $validated['category'] ?? ($validated['type'] === 'channel' ? 'Canal recomendado' : 'Video'),
+            'category' => $validated['category'] ?: $platform,
             'is_featured' => $request->boolean('is_featured'),
             'is_published' => $request->boolean('is_published'),
             'sort_order' => (int) ($validated['sort_order'] ?? 0),
@@ -93,13 +94,14 @@ class AdminInspirationController extends Controller
     public function update(StoreInspirationItemRequest $request, InspirationItem $inspirationItem): RedirectResponse
     {
         $validated = $request->validated();
+        $platform = $this->detectPlatformFromUrl($validated['url']);
 
         $inspirationItem->update([
             'type' => $validated['type'],
             'url' => $validated['url'],
             'title' => $validated['title'],
             'thumbnail_url' => $validated['thumbnail_url'] ?? null,
-            'category' => $validated['category'] ?? ($validated['type'] === 'channel' ? 'Canal recomendado' : 'Video'),
+            'category' => $validated['category'] ?: $platform,
             'is_featured' => $request->boolean('is_featured'),
             'is_published' => $request->boolean('is_published'),
             'sort_order' => (int) ($validated['sort_order'] ?? 0),
@@ -139,35 +141,43 @@ class AdminInspirationController extends Controller
         ]);
 
         $url = trim($validated['url']);
+        $platform = $this->detectPlatformFromUrl($url);
         $inferredType = $this->inferTypeFromUrl($url);
 
-        // 1) Try YouTube oEmbed first (no API Key needed)
+        // 1) YouTube oEmbed (no API Key needed)
         if ($this->isYoutubeUrl($url)) {
-            try {
-                $oembed = Http::timeout(8)->get('https://www.youtube.com/oembed', [
-                    'url' => $url,
-                    'format' => 'json',
-                ]);
+            $oembedData = $this->tryOembed('https://www.youtube.com/oembed', [
+                'url' => $url,
+                'format' => 'json',
+            ]);
 
-                if ($oembed->successful()) {
-                    $json = $oembed->json();
-                    if (is_array($json) && ! empty($json['title'])) {
-                        return response()->json([
-                            'title' => trim((string) $json['title']),
-                            'author_name' => isset($json['author_name']) ? trim((string) $json['author_name']) : null,
-                            'thumbnail_url' => isset($json['thumbnail_url']) ? trim((string) $json['thumbnail_url']) : null,
-                            'description' => null,
-                            'type' => $inferredType,
-                            'source' => 'youtube_oembed',
-                        ]);
-                    }
-                }
-            } catch (\Throwable) {
-                // Fall through to Open Graph HTML metadata parsing.
+            if ($oembedData !== null) {
+                return response()->json([
+                    ...$oembedData,
+                    'platform' => $platform,
+                    'type' => $inferredType,
+                    'source' => 'youtube_oembed',
+                ]);
             }
         }
 
-        // 2) Fallback: fetch HTML and parse Open Graph meta tags
+        // 2) TikTok oEmbed (official public endpoint, no API Key needed)
+        if ($this->isTiktokUrl($url)) {
+            $oembedData = $this->tryOembed('https://www.tiktok.com/oembed', [
+                'url' => $url,
+            ]);
+
+            if ($oembedData !== null) {
+                return response()->json([
+                    ...$oembedData,
+                    'platform' => $platform,
+                    'type' => $inferredType,
+                    'source' => 'tiktok_oembed',
+                ]);
+            }
+        }
+
+        // 3) Fallback: Open Graph / HTML metadata for Instagram, Spotify, X, Facebook, TikTok profiles, blogs, etc.
         try {
             $response = Http::timeout(8)
                 ->withHeaders([
@@ -178,7 +188,9 @@ class AdminInspirationController extends Controller
 
             if (! $response->successful()) {
                 return response()->json([
-                    'message' => 'No pudimos acceder a la URL proporcionada. Puedes completar el título manualmente.',
+                    'message' => "No pudimos leer datos automáticos de {$platform}. Puedes escribir el título manualmente y guardar el enlace.",
+                    'platform' => $platform,
+                    'type' => $inferredType,
                 ], 422);
             }
 
@@ -193,7 +205,9 @@ class AdminInspirationController extends Controller
 
             if (! $title && ! $image) {
                 return response()->json([
-                    'message' => 'No encontramos metadatos automáticos en este enlace. Puedes escribir el título manualmente.',
+                    'message' => "No encontramos metadatos públicos en {$platform}. Puedes escribir el título manualmente y guardar el enlace.",
+                    'platform' => $platform,
+                    'type' => $inferredType,
                 ], 422);
             }
 
@@ -202,13 +216,53 @@ class AdminInspirationController extends Controller
                 'author_name' => null,
                 'thumbnail_url' => $image,
                 'description' => $description,
+                'platform' => $platform,
                 'type' => $inferredType,
                 'source' => 'open_graph',
             ]);
         } catch (\Throwable) {
             return response()->json([
-                'message' => 'No fue posible consultar el enlace en este momento. Puedes ingresar los datos manualmente.',
+                'message' => "No fue posible consultar {$platform} en este momento. Puedes ingresar el título manualmente.",
+                'platform' => $platform,
+                'type' => $inferredType,
             ], 422);
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $query
+     * @return array{title: string, author_name: ?string, thumbnail_url: ?string, description: ?string}|null
+     */
+    private function tryOembed(string $endpoint, array $query): ?array
+    {
+        try {
+            $response = Http::timeout(8)->get($endpoint, $query);
+
+            if (! $response->successful()) {
+                return null;
+            }
+
+            $json = $response->json();
+            if (! is_array($json)) {
+                return null;
+            }
+
+            $title = trim((string) ($json['title'] ?? ''));
+            $author = isset($json['author_name']) ? trim((string) $json['author_name']) : null;
+            $thumbnail = isset($json['thumbnail_url']) ? trim((string) $json['thumbnail_url']) : null;
+
+            if ($title === '' && ($author === null || $author === '')) {
+                return null;
+            }
+
+            return [
+                'title' => $title !== '' ? $title : (string) $author,
+                'author_name' => $author !== '' ? $author : null,
+                'thumbnail_url' => $thumbnail !== '' ? $thumbnail : null,
+                'description' => null,
+            ];
+        } catch (\Throwable) {
+            return null;
         }
     }
 
@@ -219,17 +273,69 @@ class AdminInspirationController extends Controller
         return str_contains($host, 'youtube.com') || str_contains($host, 'youtu.be');
     }
 
+    private function isTiktokUrl(string $url): bool
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+        return str_contains($host, 'tiktok.com');
+    }
+
+    private function detectPlatformFromUrl(string $url): string
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+        return match (true) {
+            str_contains($host, 'tiktok.com') => 'TikTok',
+            str_contains($host, 'youtube.com'), str_contains($host, 'youtu.be') => 'YouTube',
+            str_contains($host, 'instagram.com'), str_contains($host, 'instagr.am') => 'Instagram',
+            str_contains($host, 'spotify.com') => 'Spotify',
+            str_contains($host, 'x.com'), str_contains($host, 'twitter.com') => 'X',
+            str_contains($host, 'facebook.com'), str_contains($host, 'fb.watch') => 'Facebook',
+            str_contains($host, 'twitch.tv') => 'Twitch',
+            default => 'Recurso web',
+        };
+    }
+
     private function inferTypeFromUrl(string $url): string
     {
-        $path = strtolower((string) parse_url($url, PHP_URL_PATH));
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $path = trim(strtolower((string) parse_url($url, PHP_URL_PATH)), '/');
 
-        if (
-            str_starts_with($path, '/@') ||
-            str_starts_with($path, '/channel/') ||
-            str_starts_with($path, '/c/') ||
-            str_starts_with($path, '/user/')
-        ) {
+        if (str_contains($host, 'tiktok.com')) {
+            if (str_contains($path, '/video/') || str_contains($path, '/photo/') || str_starts_with($host, 'vm.') || str_starts_with($host, 'vt.')) {
+                return 'video';
+            }
+
             return 'channel';
+        }
+
+        if (str_contains($host, 'instagram.com')) {
+            if (str_starts_with($path, 'reel/') || str_starts_with($path, 'reels/') || str_starts_with($path, 'p/') || str_starts_with($path, 'tv/')) {
+                return 'video';
+            }
+
+            return 'channel';
+        }
+
+        if (str_contains($host, 'spotify.com')) {
+            return str_starts_with($path, 'episode/') ? 'video' : 'channel';
+        }
+
+        if (str_contains($host, 'youtube.com')) {
+            if (
+                str_starts_with($path, '@') ||
+                str_starts_with($path, 'channel/') ||
+                str_starts_with($path, 'c/') ||
+                str_starts_with($path, 'user/')
+            ) {
+                return 'channel';
+            }
+
+            return 'video';
+        }
+
+        if (str_contains($host, 'x.com') || str_contains($host, 'twitter.com') || str_contains($host, 'twitch.tv')) {
+            return str_contains($path, '/status/') ? 'video' : 'channel';
         }
 
         return 'video';

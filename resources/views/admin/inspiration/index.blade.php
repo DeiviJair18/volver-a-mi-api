@@ -7,7 +7,7 @@
         <div>
             <h1 style="margin:0; font-size:1.7rem;">Canales y Videos</h1>
             <p style="margin:4px 0 0; color:var(--muted);">
-                Pega un enlace de YouTube o canal recomendado y obtén título y miniatura automáticamente.
+                Pega enlaces de YouTube, TikTok, Instagram, Spotify u otras redes y obtén título y miniatura automáticamente.
             </p>
         </div>
         <a href="{{ route('admin.inspiration.create') }}" id="btn-create-inspiration" data-testid="btn-create-inspiration" class="btn btn-primary">
