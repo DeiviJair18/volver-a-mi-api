@@ -5,11 +5,11 @@
 @section('content')
     <div style="margin-bottom:20px;">
         <a href="{{ route('admin.inspiration.index') }}" class="btn btn-secondary btn-sm" style="margin-bottom:12px;">
-            ← Volver al listado
+            ← Volver a Canales y Videos
         </a>
-        <h1 style="margin:0; font-size:1.65rem;">Editar contenido</h1>
+        <h1 style="margin:0; font-size:1.65rem;">Editar video o canal</h1>
         <p style="margin:4px 0 0; color:var(--muted);">
-            Actualiza los datos, orden o visibilidad en la app móvil.
+            Actualiza el enlace, título, miniatura o visibilidad en la app móvil.
         </p>
     </div>
 

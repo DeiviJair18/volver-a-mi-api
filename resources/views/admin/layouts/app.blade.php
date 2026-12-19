@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Panel Admin') — Volver a Mí</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -73,6 +74,34 @@
             display: flex;
             align-items: center;
             gap: 12px;
+        }
+        .topbar-nav {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255, 255, 255, 0.16);
+            padding: 5px;
+            border-radius: 999px;
+        }
+        .topbar-tab {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 14px;
+            border-radius: 999px;
+            color: rgba(255, 255, 255, 0.92);
+            text-decoration: none;
+            font-size: 0.86rem;
+            font-weight: 700;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .topbar-tab:hover {
+            background: rgba(255, 255, 255, 0.18);
+        }
+        .topbar-tab.active {
+            background: var(--white);
+            color: var(--indigo);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
         }
         .admin-pill {
             background: rgba(255, 255, 255, 0.18);
@@ -278,10 +307,28 @@
         @if(auth()->user()->role === 'admin')
             <header class="topbar">
                 <div class="topbar-inner">
-                    <a href="{{ route('admin.inspiration.index') }}" class="brand" data-testid="admin-brand-link">
+                    <a href="{{ route('admin.story.index') }}" class="brand" data-testid="admin-brand-link">
                         <span class="brand-dot"></span>
                         <span>Volver a Mí · Panel Admin</span>
                     </a>
+                    <nav class="topbar-nav" aria-label="Secciones del panel admin">
+                        <a
+                            href="{{ route('admin.story.index') }}"
+                            id="nav-admin-story"
+                            data-testid="nav-admin-story"
+                            class="topbar-tab {{ request()->routeIs('admin.story.*') ? 'active' : '' }}"
+                        >
+                            Mi Historia (Librito)
+                        </a>
+                        <a
+                            href="{{ route('admin.inspiration.index') }}"
+                            id="nav-admin-inspiration"
+                            data-testid="nav-admin-inspiration"
+                            class="topbar-tab {{ request()->routeIs('admin.inspiration.*') ? 'active' : '' }}"
+                        >
+                            Canales y Videos
+                        </a>
+                    </nav>
                     <div class="topbar-actions">
                         <span class="admin-pill" data-testid="admin-user-name">{{ auth()->user()->name }}</span>
                         <form method="POST" action="{{ route('admin.logout') }}" style="margin:0;">

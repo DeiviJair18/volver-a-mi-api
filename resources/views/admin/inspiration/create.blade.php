@@ -5,11 +5,11 @@
 @section('content')
     <div style="margin-bottom:20px;">
         <a href="{{ route('admin.inspiration.index') }}" class="btn btn-secondary btn-sm" style="margin-bottom:12px;">
-            ← Volver al listado
+            ← Volver a Canales y Videos
         </a>
-        <h1 style="margin:0; font-size:1.65rem;">Nuevo contenido de inspiración</h1>
+        <h1 style="margin:0; font-size:1.65rem;">Agregar video o canal</h1>
         <p style="margin:4px 0 0; color:var(--muted);">
-            Agrega tu historia personal, un video de apoyo o un canal recomendado.
+            Pega el enlace de YouTube y usa «Obtener datos» para autocompletar título y miniatura.
         </p>
     </div>
 

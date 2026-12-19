@@ -17,9 +17,10 @@ class InspirationController extends Controller
         $query = InspirationItem::query()
             ->with('author:id,name')
             ->published()
+            ->whereIn('type', ['video', 'channel'])
             ->ordered();
 
-        if (is_string($type) && in_array($type, InspirationItem::TYPES, true)) {
+        if (is_string($type) && in_array($type, ['video', 'channel'], true)) {
             $query->where('type', $type);
         }
 
@@ -32,7 +33,7 @@ class InspirationController extends Controller
 
     public function show(InspirationItem $inspirationItem): JsonResponse
     {
-        if (! $inspirationItem->is_published) {
+        if (! $inspirationItem->is_published || ! in_array($inspirationItem->type, ['video', 'channel'], true)) {
             return response()->json([
                 'message' => 'Contenido no encontrado.',
             ], 404);

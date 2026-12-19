@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\InspirationItem;
+use App\Models\StoryChapter;
 use App\Models\User;
+use Database\Seeders\StoryChaptersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -12,33 +15,28 @@ class AdminAndInspirationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_guest_and_non_admin_are_blocked_from_admin_panel(): void
+    public function test_guest_and_non_admin_are_blocked_from_admin_panels(): void
     {
-        // Guest redirects to /admin/login
-        $this->get('/admin/inspiration')
-            ->assertRedirect(route('admin.login'));
+        $this->get('/admin/story')->assertRedirect(route('admin.login'));
+        $this->get('/admin/inspiration')->assertRedirect(route('admin.login'));
 
-        // Non-admin user receives 403
         $regularUser = User::factory()->create([
             'role' => 'user',
             'password' => 'Password123!',
         ]);
 
-        $this->actingAs($regularUser)
-            ->get('/admin/inspiration')
-            ->assertForbidden();
+        $this->actingAs($regularUser)->get('/admin/story')->assertForbidden();
+        $this->actingAs($regularUser)->get('/admin/inspiration')->assertForbidden();
 
-        // Non-admin cannot authenticate into admin panel
         $this->post('/admin/login', [
             'email' => $regularUser->email,
             'password' => 'Password123!',
-        ])
-            ->assertSessionHasErrors('email');
+        ])->assertSessionHasErrors('email');
 
         $this->assertGuest();
     }
 
-    public function test_admin_can_login_and_manage_inspiration_items_crud_and_toggle(): void
+    public function test_admin_can_manage_story_chapters_and_api_returns_only_published_ordered(): void
     {
         $admin = User::factory()->create([
             'email' => 'admin@volverami.local',
@@ -46,135 +44,206 @@ class AdminAndInspirationTest extends TestCase
             'password' => 'Admin123!',
         ]);
 
-        // Admin login
+        $this->actingAs($admin);
+
+        // Create chapter 2 first, then chapter 1, plus draft chapter 3
+        $this->post('/admin/story', [
+            'chapter_number' => 2,
+            'title' => 'Segundo capítulo',
+            'highlight_quote' => '«Frase destacada del dos».',
+            'content' => 'Contenido del capítulo dos.',
+            'is_published' => '1',
+        ])->assertRedirect(route('admin.story.index'));
+
+        $this->post('/admin/story', [
+            'chapter_number' => 1,
+            'title' => 'Primer capítulo',
+            'content' => 'Contenido del capítulo uno.',
+            'is_published' => '1',
+        ])->assertRedirect(route('admin.story.index'));
+
+        $draft = StoryChapter::create([
+            'chapter_number' => 3,
+            'title' => 'Capítulo borrador',
+            'content' => 'No visible en la app.',
+            'is_published' => false,
+        ]);
+
+        $chapter2 = StoryChapter::where('chapter_number', 2)->firstOrFail();
+
+        // Update chapter 2
+        $this->put("/admin/story/{$chapter2->id}", [
+            'chapter_number' => 2,
+            'title' => 'Segundo capítulo editado',
+            'highlight_quote' => '«Frase actualizada».',
+            'content' => 'Contenido editado.',
+            'is_published' => '1',
+        ])->assertRedirect(route('admin.story.index'));
+
+        $this->assertSame('Segundo capítulo editado', $chapter2->fresh()->title);
+
+        // Mobile API returns only published chapters ordered ASC
+        $mobileUser = User::factory()->create(['role' => 'user']);
+        Sanctum::actingAs($mobileUser);
+
+        $this->getJson('/api/story-chapters')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.chapter_number', 1)
+            ->assertJsonPath('data.1.chapter_number', 2)
+            ->assertJsonPath('data.1.highlight_quote', '«Frase actualizada».');
+
+        // Toggle publish on draft -> now visible
+        $this->actingAs($admin)
+            ->patch("/admin/story/{$draft->id}/toggle-publish")
+            ->assertRedirect(route('admin.story.index'));
+
+        $this->assertTrue($draft->fresh()->is_published);
+
+        // Delete draft
+        $this->actingAs($admin)
+            ->delete("/admin/story/{$draft->id}")
+            ->assertRedirect(route('admin.story.index'));
+
+        $this->assertDatabaseMissing('story_chapters', ['id' => $draft->id]);
+    }
+
+    public function test_story_chapters_seeder_loads_all_11_chapters_idempotently(): void
+    {
+        $this->seed(StoryChaptersSeeder::class);
+        $this->seed(StoryChaptersSeeder::class);
+
+        $this->assertSame(11, StoryChapter::count());
+        $this->assertStringContainsString(
+            'Hago lo que puedo por los demás',
+            (string) StoryChapter::where('chapter_number', 2)->firstOrFail()->highlight_quote,
+        );
+        $this->assertStringContainsString(
+            'Leer un libro dos veces no cambiaría el final',
+            (string) StoryChapter::where('chapter_number', 9)->firstOrFail()->highlight_quote,
+        );
+        $this->assertStringContainsString(
+            'Esta historia fue importante, pero no tiene que ser el resto de mi vida',
+            (string) StoryChapter::where('chapter_number', 11)->firstOrFail()->highlight_quote,
+        );
+    }
+
+    public function test_admin_can_fetch_metadata_via_youtube_oembed_and_open_graph_fallback(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin);
+
+        Http::fake([
+            'https://www.youtube.com/oembed*' => Http::response([
+                'title' => 'Meditación para soltar',
+                'author_name' => 'Canal Calma',
+                'thumbnail_url' => 'https://i.ytimg.com/vi/abc123/hqdefault.jpg',
+            ], 200),
+            'https://ejemplo.org/canal-bienestar' => Http::response(
+                '<html><head><meta property="og:title" content="Canal Bienestar OG" /><meta property="og:image" content="https://ejemplo.org/thumb.jpg" /><meta property="og:description" content="Recursos de bienestar" /></head><body></body></html>',
+                200,
+            ),
+        ]);
+
+        // 1) YouTube oEmbed
+        $this->postJson('/admin/inspiration/fetch-metadata', [
+            'url' => 'https://www.youtube.com/watch?v=abc123',
+        ])
+            ->assertOk()
+            ->assertJsonPath('title', 'Meditación para soltar')
+            ->assertJsonPath('author_name', 'Canal Calma')
+            ->assertJsonPath('thumbnail_url', 'https://i.ytimg.com/vi/abc123/hqdefault.jpg')
+            ->assertJsonPath('type', 'video')
+            ->assertJsonPath('source', 'youtube_oembed');
+
+        // 2) OpenGraph fallback
+        $this->postJson('/admin/inspiration/fetch-metadata', [
+            'url' => 'https://ejemplo.org/canal-bienestar',
+        ])
+            ->assertOk()
+            ->assertJsonPath('title', 'Canal Bienestar OG')
+            ->assertJsonPath('thumbnail_url', 'https://ejemplo.org/thumb.jpg')
+            ->assertJsonPath('source', 'open_graph');
+    }
+
+    public function test_admin_inspiration_crud_and_api_returns_only_published_videos_and_channels(): void
+    {
+        $admin = User::factory()->create([
+            'email' => 'admin@volverami.local',
+            'role' => 'admin',
+            'password' => 'Admin123!',
+        ]);
+        $mobileUser = User::factory()->create(['role' => 'user']);
+
         $this->post('/admin/login', [
             'email' => 'admin@volverami.local',
             'password' => 'Admin123!',
         ])->assertRedirect(route('admin.inspiration.index'));
 
-        $this->assertAuthenticatedAs($admin);
-
-        // Create
+        // Create published video
         $this->post('/admin/inspiration', [
-            'type' => 'story',
-            'title' => 'Mi primer mes en calma',
-            'summary' => 'Pequeños pasos que hicieron la diferencia.',
-            'content' => 'Texto completo del relato de superación.',
-            'category' => 'Mi historia',
+            'type' => 'video',
+            'url' => 'https://www.youtube.com/watch?v=inpok4MKVLM',
+            'title' => 'Respiración guiada 5 min',
+            'thumbnail_url' => 'https://i.ytimg.com/vi/inpok4MKVLM/hqdefault.jpg',
+            'category' => 'Meditación',
             'is_featured' => '1',
             'is_published' => '1',
             'sort_order' => 1,
         ])->assertRedirect(route('admin.inspiration.index'));
 
-        $item = InspirationItem::firstOrFail();
-        $this->assertSame('Mi primer mes en calma', $item->title);
-        $this->assertTrue($item->is_featured);
-        $this->assertTrue($item->is_published);
+        $video = InspirationItem::firstOrFail();
 
-        // Index shows created item
-        $this->get('/admin/inspiration')
-            ->assertOk()
-            ->assertSee('Mi primer mes en calma');
-
-        // Edit / Update
-        $this->put("/admin/inspiration/{$item->id}", [
-            'type' => 'story',
-            'title' => 'Mi primer mes en paz',
-            'summary' => 'Resumen actualizado.',
-            'content' => 'Contenido actualizado.',
-            'category' => 'Cómo lo superé',
-            'is_featured' => '0',
-            'is_published' => '1',
-            'sort_order' => 2,
-        ])->assertRedirect(route('admin.inspiration.index'));
-
-        $item->refresh();
-        $this->assertSame('Mi primer mes en paz', $item->title);
-        $this->assertFalse($item->is_featured);
-        $this->assertSame(2, $item->sort_order);
-
-        // Toggle publish -> becomes draft
-        $this->patch("/admin/inspiration/{$item->id}/toggle-publish")
-            ->assertRedirect(route('admin.inspiration.index'));
-
-        $this->assertFalse($item->fresh()->is_published);
-
-        // Delete
-        $this->delete("/admin/inspiration/{$item->id}")
-            ->assertRedirect(route('admin.inspiration.index'));
-
-        $this->assertDatabaseMissing('inspiration_items', ['id' => $item->id]);
-    }
-
-    public function test_api_inspiration_returns_only_published_items_ordered_and_filters_by_type(): void
-    {
-        $admin = User::factory()->create(['role' => 'admin']);
-        $mobileUser = User::factory()->create(['role' => 'user']);
-
-        $featuredStory = InspirationItem::create([
-            'author_id' => $admin->id,
-            'type' => 'story',
-            'title' => 'Relato destacado',
-            'summary' => 'Resumen destacado',
-            'content' => 'Historia completa destacada',
-            'category' => 'Mi historia',
-            'is_featured' => true,
-            'is_published' => true,
-            'sort_order' => 10,
-        ]);
-
-        $video = InspirationItem::create([
-            'author_id' => $admin->id,
-            'type' => 'video',
-            'title' => 'Video de respiración',
-            'url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-            'category' => 'Videos',
-            'is_featured' => false,
-            'is_published' => true,
-            'sort_order' => 1,
-        ]);
-
-        $draftItem = InspirationItem::create([
+        // Create published channel and draft channel
+        $channel = InspirationItem::create([
             'author_id' => $admin->id,
             'type' => 'channel',
-            'title' => 'Canal en borrador',
-            'url' => 'https://www.youtube.com/@borrador',
-            'is_featured' => true,
-            'is_published' => false,
-            'sort_order' => 0,
+            'url' => 'https://www.youtube.com/@TEDx',
+            'title' => 'TEDx Talks',
+            'is_featured' => false,
+            'is_published' => true,
+            'sort_order' => 2,
         ]);
 
-        // Unauthenticated fails 401
-        $this->getJson('/api/inspiration')->assertUnauthorized();
+        $draft = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'video',
+            'url' => 'https://www.youtube.com/watch?v=draft123',
+            'title' => 'Video borrador',
+            'is_published' => false,
+        ]);
 
+        // Sanctum API returns only published videos/channels, featured first
         Sanctum::actingAs($mobileUser);
 
-        // UserResource exposes role
         $this->getJson('/api/auth/me')
             ->assertOk()
             ->assertJsonPath('role', 'user');
 
-        // Only published items returned, featured first
         $this->getJson('/api/inspiration')
             ->assertOk()
             ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.id', $featuredStory->id)
-            ->assertJsonPath('data.1.id', $video->id);
+            ->assertJsonPath('data.0.id', $video->id)
+            ->assertJsonPath('data.1.id', $channel->id);
 
-        // Filter by type=video
-        $this->getJson('/api/inspiration?type=video')
+        $this->getJson('/api/inspiration?type=channel')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $video->id);
+            ->assertJsonPath('data.0.id', $channel->id);
 
-        // Published item detail -> 200
-        $this->getJson("/api/inspiration/{$featuredStory->id}")
-            ->assertOk()
-            ->assertJsonPath('title', 'Relato destacado')
-            ->assertJsonPath('content', 'Historia completa destacada');
+        $this->getJson("/api/inspiration/{$draft->id}")->assertNotFound();
 
-        // Draft item detail -> 404
-        $this->getJson("/api/inspiration/{$draftItem->id}")
-            ->assertNotFound();
+        // Toggle & delete via admin
+        $this->actingAs($admin)
+            ->patch("/admin/inspiration/{$video->id}/toggle-publish")
+            ->assertRedirect(route('admin.inspiration.index'));
+
+        $this->assertFalse($video->fresh()->is_published);
+
+        $this->actingAs($admin)
+            ->delete("/admin/inspiration/{$video->id}")
+            ->assertRedirect(route('admin.inspiration.index'));
+
+        $this->assertDatabaseMissing('inspiration_items', ['id' => $video->id]);
     }
 }

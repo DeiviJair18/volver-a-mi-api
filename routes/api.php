@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\DailyProgressController;
 use App\Http\Controllers\Api\InspirationController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\PostController;
+use App\Http\Controllers\Api\StoryChapterController;
 use Illuminate\Support\Facades\Route;
 
 // Rutas públicas
@@ -58,7 +59,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/posts/{post}/reactions', [PostController::class, 'toggleReaction']);
     Route::post('/posts/{post}/report', [PostController::class, 'report']);
 
-    // Inspiración (solo lectura para la app móvil)
+    // Mi Historia (librito — solo lectura)
+    Route::get('/story-chapters', [StoryChapterController::class, 'index']);
+
+    // Canales y Videos (solo lectura para la app móvil)
     Route::get('/inspiration', [InspirationController::class, 'index']);
     Route::get('/inspiration/{inspirationItem}', [InspirationController::class, 'show']);
 });
