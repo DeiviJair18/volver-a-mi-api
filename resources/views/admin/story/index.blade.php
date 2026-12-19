@@ -1,11 +1,11 @@
 @extends('admin.layouts.app')
 
-@section('title', 'Mi Historia (Librito)')
+@section('title', 'Historia del creador')
 
 @section('content')
     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:20px;">
         <div>
-            <h1 style="margin:0; font-size:1.7rem;">Mi Historia (Librito)</h1>
+            <h1 style="margin:0; font-size:1.7rem;">Historia del creador</h1>
             <p style="margin:4px 0 0; color:var(--muted);">
                 Gestiona los capítulos ordenados del librito interactivo y sus citas destacadas.
             </p>

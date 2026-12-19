@@ -318,7 +318,7 @@
                             data-testid="nav-admin-story"
                             class="topbar-tab {{ request()->routeIs('admin.story.*') ? 'active' : '' }}"
                         >
-                            Mi Historia (Librito)
+                            Historia del creador
                         </a>
                         <a
                             href="{{ route('admin.inspiration.index') }}"
@@ -327,6 +327,14 @@
                             class="topbar-tab {{ request()->routeIs('admin.inspiration.*') ? 'active' : '' }}"
                         >
                             Canales y Videos
+                        </a>
+                        <a
+                            href="{{ route('admin.quotes.index') }}"
+                            id="nav-admin-quotes"
+                            data-testid="nav-admin-quotes"
+                            class="topbar-tab {{ request()->routeIs('admin.quotes.*') ? 'active' : '' }}"
+                        >
+                            Frases y Lecciones
                         </a>
                     </nav>
                     <div class="topbar-actions">

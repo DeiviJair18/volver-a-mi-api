@@ -19,7 +19,7 @@ class StoreDailyCheckinRequest extends FormRequest
         return [
             'mood' => ['required', 'string', 'in:en_calma,pensativo,triste,ansioso,motivado,agradecido'],
             'note' => ['nullable', 'string', 'max:1500'],
-            'checkin_date' => ['nullable', 'date', 'before_or_equal:today'],
+            'checkin_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now()->addDay()->toDateString()],
         ];
     }
 }

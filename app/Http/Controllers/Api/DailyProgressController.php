@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDailyCheckinRequest;
 use App\Http\Resources\DailyCheckinResource;
 use App\Http\Resources\DailyMessageResource;
+use App\Models\AdminQuote;
 use App\Models\DailyMessage;
 use App\Services\AiCompanionService;
 use Illuminate\Http\JsonResponse;
@@ -22,23 +23,37 @@ class DailyProgressController extends Controller
         $user = $request->user();
         $today = now()->toDateString();
 
+        $adminQuote = AdminQuote::query()
+            ->quotes()
+            ->active()
+            ->whereDate('publish_date', $today)
+            ->latest('id')
+            ->first();
+
         $dailyMessage = $user->dailyMessages()
             ->whereDate('message_date', $today)
             ->first();
 
         if (! $dailyMessage) {
             $dayNumber = max(1, $user->daysSinceStart() ?? 1);
-            $generatedText = $this->aiCompanion->generateDailyMessage(
-                $user,
-                $user->userContext,
-                $dayNumber,
-            );
+            $generatedText = $adminQuote !== null
+                ? $adminQuote->content
+                : $this->aiCompanion->generateDailyMessage(
+                    $user,
+                    $user->userContext,
+                    $dayNumber,
+                );
 
             $dailyMessage = $user->dailyMessages()->create([
                 'message' => $generatedText,
                 'message_date' => $today,
                 'is_favorite' => false,
             ]);
+        } elseif ($adminQuote !== null && $dailyMessage->message !== $adminQuote->content) {
+            $dailyMessage->update([
+                'message' => $adminQuote->content,
+            ]);
+            $dailyMessage->refresh();
         }
 
         $dailyMessage->setRelation('user', $user);
@@ -82,6 +97,10 @@ class DailyProgressController extends Controller
         $user = $request->user();
         $date = $validated['checkin_date'] ?? now()->toDateString();
 
+        $note = array_key_exists('note', $validated) && is_string($validated['note']) && trim($validated['note']) !== ''
+            ? trim($validated['note'])
+            : null;
+
         $checkin = $user->dailyCheckins()
             ->whereDate('checkin_date', $date)
             ->first();
@@ -89,7 +108,7 @@ class DailyProgressController extends Controller
         if ($checkin) {
             $checkin->update([
                 'mood' => $validated['mood'],
-                'note' => $validated['note'] ?? null,
+                'note' => $note,
             ]);
 
             return response()->json(new DailyCheckinResource($checkin->fresh()));
@@ -97,7 +116,7 @@ class DailyProgressController extends Controller
 
         $checkin = $user->dailyCheckins()->create([
             'mood' => $validated['mood'],
-            'note' => $validated['note'] ?? null,
+            'note' => $note,
             'checkin_date' => $date,
         ]);
 

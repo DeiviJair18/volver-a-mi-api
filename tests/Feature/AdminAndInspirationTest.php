@@ -278,4 +278,76 @@ class AdminAndInspirationTest extends TestCase
 
         $this->assertDatabaseMissing('inspiration_items', ['id' => $video->id]);
     }
+
+    public function test_admin_quotes_crud_daily_message_priority_and_lessons_api(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $mobileUser = User::factory()->create(['role' => 'user']);
+        $today = now()->toDateString();
+
+        $this->actingAs($admin);
+
+        // Create today's active quote
+        $this->post('/admin/quotes', [
+            'type' => 'quote',
+            'title' => 'Mensaje especial de hoy',
+            'content' => 'Elegir tu paz cada mañana es tu mayor victoria.',
+            'publish_date' => $today,
+            'is_active' => '1',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        // Create active lesson & inactive lesson
+        $this->post('/admin/quotes', [
+            'type' => 'lesson',
+            'title' => 'Límites con calma',
+            'content' => 'Puedes querer a alguien y aun así cuidar tu tranquilidad.',
+            'publish_date' => $today,
+            'is_active' => '1',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        $this->post('/admin/quotes', [
+            'type' => 'lesson',
+            'title' => 'Lección inactiva',
+            'content' => 'No debe aparecer en /api/lessons.',
+            'is_active' => '0',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        // Mobile API: GET /api/daily-message prioritizes active admin quote for today
+        Sanctum::actingAs($mobileUser);
+
+        $this->getJson('/api/daily-message')
+            ->assertOk()
+            ->assertJsonPath('message', 'Elegir tu paz cada mañana es tu mayor victoria.');
+
+        // Mobile API: GET /api/lessons returns only active lessons
+        $this->getJson('/api/lessons')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Límites con calma');
+
+        // Mobile API: POST /api/checkins creates and updates same-day check-in cleanly
+        $this->postJson('/api/checkins', [
+            'mood' => 'ansioso',
+            'note' => 'Un poco abrumado al despertar.',
+            'checkin_date' => $today,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('mood', 'ansioso')
+            ->assertJsonPath('checkin_date', $today);
+
+        $this->postJson('/api/checkins', [
+            'mood' => 'en_calma',
+            'note' => '',
+            'checkin_date' => $today,
+        ])
+            ->assertOk()
+            ->assertJsonPath('mood', 'en_calma')
+            ->assertJsonPath('note', null);
+
+        $this->postJson('/api/checkins', [
+            'mood' => 'invalido',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['mood']);
+    }
 }

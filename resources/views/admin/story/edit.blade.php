@@ -5,7 +5,7 @@
 @section('content')
     <div style="margin-bottom:20px;">
         <a href="{{ route('admin.story.index') }}" class="btn btn-secondary btn-sm" style="margin-bottom:12px;">
-            ← Volver a Mi Historia
+            ← Volver a Historia del creador
         </a>
         <h1 style="margin:0; font-size:1.65rem;">Editar capítulo #{{ $chapter->chapter_number }}</h1>
         <p style="margin:4px 0 0; color:var(--muted);">
