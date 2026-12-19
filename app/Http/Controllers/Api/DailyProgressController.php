@@ -57,6 +57,9 @@ class DailyProgressController extends Controller
         }
 
         $dailyMessage->setRelation('user', $user);
+        $dailyMessage->setAttribute('admin_quote_id', $adminQuote?->id);
+        $dailyMessage->setAttribute('admin_quote_title', $adminQuote?->title);
+        $dailyMessage->setAttribute('source', $adminQuote !== null ? 'admin' : 'ai');
 
         return response()->json(new DailyMessageResource($dailyMessage));
     }
@@ -72,6 +75,25 @@ class DailyProgressController extends Controller
         $dailyMessage->is_favorite = ! $dailyMessage->is_favorite;
         $dailyMessage->save();
         $dailyMessage->setRelation('user', $request->user());
+
+        $matchingQuote = $dailyMessage->message_date !== null
+            ? AdminQuote::query()
+                ->quotes()
+                ->active()
+                ->whereDate('publish_date', $dailyMessage->message_date->toDateString())
+                ->latest('id')
+                ->first()
+            : null;
+
+        if ($matchingQuote !== null && $dailyMessage->message === $matchingQuote->content) {
+            $dailyMessage->setAttribute('admin_quote_id', $matchingQuote->id);
+            $dailyMessage->setAttribute('admin_quote_title', $matchingQuote->title);
+            $dailyMessage->setAttribute('source', 'admin');
+        } else {
+            $dailyMessage->setAttribute('admin_quote_id', null);
+            $dailyMessage->setAttribute('admin_quote_title', null);
+            $dailyMessage->setAttribute('source', 'ai');
+        }
 
         return response()->json(new DailyMessageResource($dailyMessage));
     }

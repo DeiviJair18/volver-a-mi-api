@@ -52,6 +52,7 @@ class AdminQuoteController extends Controller
         return view('admin.quotes.create', [
             'quote' => new AdminQuote([
                 'type' => 'quote',
+                'publish_date' => now()->toDateString(),
                 'is_active' => true,
             ]),
         ]);

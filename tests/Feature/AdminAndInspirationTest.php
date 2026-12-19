@@ -287,6 +287,16 @@ class AdminAndInspirationTest extends TestCase
 
         $this->actingAs($admin);
 
+        // Before any admin quote exists for today, GET /api/daily-message returns source = 'ai'
+        Sanctum::actingAs($mobileUser);
+        $this->getJson('/api/daily-message')
+            ->assertOk()
+            ->assertJsonPath('source', 'ai')
+            ->assertJsonPath('admin_quote_id', null)
+            ->assertJsonPath('title', null);
+
+        $this->actingAs($admin);
+
         // Create today's active quote
         $this->post('/admin/quotes', [
             'type' => 'quote',
@@ -315,9 +325,20 @@ class AdminAndInspirationTest extends TestCase
         // Mobile API: GET /api/daily-message prioritizes active admin quote for today
         Sanctum::actingAs($mobileUser);
 
-        $this->getJson('/api/daily-message')
+        $dailyResponse = $this->getJson('/api/daily-message')
             ->assertOk()
-            ->assertJsonPath('message', 'Elegir tu paz cada mañana es tu mayor victoria.');
+            ->assertJsonPath('title', 'Mensaje especial de hoy')
+            ->assertJsonPath('message', 'Elegir tu paz cada mañana es tu mayor victoria.')
+            ->assertJsonPath('source', 'admin');
+
+        $this->assertNotNull($dailyResponse->json('admin_quote_id'));
+
+        $dailyMessageId = $dailyResponse->json('id');
+        $this->patchJson("/api/daily-message/{$dailyMessageId}/favorite")
+            ->assertOk()
+            ->assertJsonPath('is_favorite', true)
+            ->assertJsonPath('source', 'admin')
+            ->assertJsonPath('title', 'Mensaje especial de hoy');
 
         // Mobile API: GET /api/lessons returns only active lessons
         $this->getJson('/api/lessons')
