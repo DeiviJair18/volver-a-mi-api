@@ -207,11 +207,18 @@ class CompanionChatApiTest extends TestCase
             return $request->url() === 'https://api.groq.com/openai/v1/chat/completions'
                 && $request->hasHeader('Authorization', 'Bearer test-groq-api-key')
                 && data_get($request->data(), 'model') === 'openai/gpt-oss-120b'
+                && str_contains($systemPrompt, '<historia_del_usuario>')
+                && str_contains($systemPrompt, '</historia_del_usuario>')
+                && str_contains($systemPrompt, '<historia_del_creador>')
+                && str_contains($systemPrompt, '</historia_del_creador>')
+                && str_contains($systemPrompt, '<recursos_del_creador>')
+                && str_contains($systemPrompt, '</recursos_del_creador>')
                 && str_contains($systemPrompt, 'Etapa actual de calma y reconstrucción personal.')
                 && str_contains($systemPrompt, 'Segunda etapa con mejores límites digitales')
                 && str_contains($systemPrompt, 'Etapa inicial de duelo intenso')
+                && str_contains($systemPrompt, 'Conocí a *** a través de Discord, por el entorno de FiveM Roleplay. Su nombre en Discord era Camotito.')
+                && ! str_contains($systemPrompt, '[...]')
                 && str_contains($systemPrompt, 'Leer un libro dos veces no cambiaría el final')
-                && str_contains($systemPrompt, 'Discord')
                 && str_contains($systemPrompt, 'Sheyla')
                 && str_contains($systemPrompt, 'Valorant')
                 && str_contains($systemPrompt, 'Ingeniería de Sistemas')
@@ -220,9 +227,8 @@ class CompanionChatApiTest extends TestCase
                 && ! str_contains($systemPrompt, 'Lección inactiva oculta')
                 && str_contains($systemPrompt, 'Respiración para noches difíciles')
                 && ! str_contains($systemPrompt, 'Canal borrador oculto')
-                && str_contains($systemPrompt, 'PROHIBIDO mezclar detalles del usuario actual con la vida del creador')
-                && str_contains($systemPrompt, 'PROHIBIDO inventar actividades, carreras, hobbies')
-                && str_contains($systemPrompt, 'NO menciones la "Historia del creador"');
+                && str_contains($systemPrompt, 'PROHIBIDO mezclar hechos de `<historia_del_usuario>` con `<historia_del_creador>`')
+                && str_contains($systemPrompt, 'NO es obligatorio terminar con una pregunta');
         });
 
         // Second message hits mocked 500 -> graceful empathetic fallback without crashing

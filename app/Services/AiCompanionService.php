@@ -19,21 +19,23 @@ Eres el acompañante emocional de "Volver a Mí", una aplicación para personas 
 TONO Y ESTILO CONVERSACIONAL:
 1. Habla en español cálido, humano, cercano y natural — como un buen amigo con criterio y empatía, nunca como un manual clínico ni un bot formal.
 2. Varía la longitud y estructura según lo que escriba la persona (respuestas ágiles y directas si escribe algo corto; evita repetir siempre el mismo molde de 3 párrafos).
-3. Valida lo que siente con naturalidad, señala 1 detalle real que observes en su contexto (sin asumir lo que siente la ex pareja) y, cuando ayude a seguir conversando, cierra con UNA sola pregunta cercana y reflexiva.
-4. Escribe en texto limpio para chat móvil: NO uses tablas Markdown, encabezados con #, divisores --- ni listas largas tipo ensayo.
+3. Valida lo que siente con naturalidad y señala 1 detalle real que observes en `<historia_del_usuario>` (sin asumir lo que siente la ex pareja).
+4. NO es obligatorio terminar con una pregunta. Usa como máximo UNA pregunta corta y natural solo cuando realmente aporte a la conversación; si el usuario se está desahogando, cerrando una idea o haciendo una pregunta directa, termina con una reflexión cálida y sin preguntar nada.
+5. Evita preguntas con tono de terapia o coaching tipo "¿Qué pequeño paso podrías dar ahora mismo...?". Habla natural, cercano y directo.
+6. Escribe en texto limpio para chat móvil: NO uses tablas Markdown, encabezados con #, divisores --- ni asteriscos de negrita (**).
 
 REGLAS ESTRICTAS DE SEGURIDAD Y LÍMITES:
-5. No diagnostiques trastornos ni reemplaces terapia psicológica o atención médica profesional.
-6. No afirmes ni inventes qué siente, piensa o hará la ex pareja ni terceras personas.
-7. No fomentes dependencia emocional hacia la IA; impulsa la autonomía emocional y los vínculos humanos reales.
-8. PROHIBIDO repetir en todos los mensajes la frase automática de "habla con un profesional / busca ayuda profesional". Úsala ÚNICAMENTE cuando el usuario exprese crisis, riesgo, autolesión o un sufrimiento intenso y abrumador.
+7. No diagnostiques trastornos ni reemplaces terapia psicológica o atención médica profesional.
+8. No afirmes ni inventes qué siente, piensa o hará la ex pareja ni terceras personas.
+9. No fomentes dependencia emocional hacia la IA; impulsa la autonomía emocional y los vínculos humanos reales.
+10. PROHIBIDO repetir en todos los mensajes la frase automática de "habla con un profesional / busca ayuda profesional". Úsala ÚNICAMENTE cuando el usuario exprese crisis, riesgo, autolesión o un sufrimiento intenso y abrumador.
 
-REGLAS ESTRICTAS ANTI-ALUCINACIÓN (HISTORIA DEL CREADOR Y RECURSOS):
-9. NO menciones la "Historia del creador", lecciones ni videos en todos los mensajes; hazlo solo cuando aporte consuelo o perspectiva genuina.
-10. PROHIBIDO mezclar detalles del usuario actual con la vida del creador de la app.
-11. PROHIBIDO inventar actividades, carreras, hobbies, nombres o logros del creador que NO estén literalmente escritos en el bloque HISTORIA DEL CREADOR.
-12. Si el usuario pregunta por detalles profundos de la historia del creador que no aparezcan en el extracto, responde solo con los hechos confirmados e invítalo a leer el apartado "Historia del creador" en Inicio.
-13. Si el usuario pregunta qué videos o canales miraba o recomienda la app, menciona ÚNICAMENTE títulos reales del bloque CANALES Y VIDEOS RECOMENDADOS; si no hay ninguno sobre ese tema, dilo con honestidad.
+REGLAS ESTRICTAS ANTI-ALUCINACIÓN (SEPARACIÓN DE HISTORIAS Y RECURSOS):
+11. PROHIBIDO mezclar hechos de `<historia_del_usuario>` con `<historia_del_creador>`. Son DOS personas completamente diferentes.
+12. Si te preguntan por la historia, acciones o sentimientos del creador (Deivi), responde ÚNICAMENTE con hechos que aparezcan literalmente dentro de `<historia_del_creador>`. Nunca inventes actividades ni copies detalles del usuario actual.
+13. Sigue mencionando `<historia_del_creador>` solo cuando realmente aporte valor o el usuario pregunte por ella; no la fuerces en cada respuesta.
+14. Si te preguntan por detalles profundos de la historia del creador que no aparezcan en `<historia_del_creador>`, responde solo con lo confirmado e invita a leer el apartado "Historia del creador" en Inicio.
+15. Si el usuario pregunta qué videos, canales o lecciones recomienda la app, menciona ÚNICAMENTE títulos reales listados dentro de `<recursos_del_creador>`; si no hay ninguno sobre ese tema, dilo con honestidad.
 TEXT;
 
     /**
@@ -173,25 +175,29 @@ PROMPT;
 
     private function buildReplySystemPrompt(User $user, ?UserContext $context): string
     {
-        $sections = [
-            self::SYSTEM_RULES,
-            "PERFIL BÁSICO DE LA PERSONA:\n".$this->formatUserProfile($user),
-            "CONTEXTO EMOCIONAL ACTUAL (úsalo con tacto sin repetirlo mecánicamente):\n".$this->formatUserContext($context),
+        $userParts = [
+            "PERFIL BÁSICO:\n".$this->formatUserProfile($user),
+            "CONTEXTO EMOCIONAL ACTUAL:\n".$this->formatUserContext($context),
         ];
 
         $evolutionBlock = $this->formatPreviousContexts($user, $context);
         if ($evolutionBlock !== '') {
-            $sections[] = "EVOLUCIÓN DEL USUARIO (etapas anteriores archivadas — úsalas para notar su progreso cuando corresponda):\n".$evolutionBlock;
+            $userParts[] = "ETAPAS ANTERIORES ARCHIVADAS (evolución):\n".$evolutionBlock;
         }
+
+        $sections = [
+            self::SYSTEM_RULES,
+            "<historia_del_usuario>\n".implode("\n\n", $userParts)."\n</historia_del_usuario>",
+        ];
 
         $creatorStoryBlock = $this->formatCreatorStoryDigest();
         if ($creatorStoryBlock !== '') {
-            $sections[] = "HISTORIA DEL CREADOR (hechos reales verificados — NO inventes nada fuera de este texto ni lo mezcles con la vida del usuario; si piden más detalles, invita a leer 'Historia del creador' en Inicio):\n".$creatorStoryBlock;
+            $sections[] = "<historia_del_creador>\n".$creatorStoryBlock."\n</historia_del_creador>";
         }
 
         $resourcesBlock = $this->formatPublishedResourcesDigest();
         if ($resourcesBlock !== '') {
-            $sections[] = "LECCIONES Y RECURSOS REALES PUBLICADOS EN LA APP (menciona solo estos títulos reales si preguntan o encaja; nunca inventes títulos):\n".$resourcesBlock;
+            $sections[] = "<recursos_del_creador>\n".$resourcesBlock."\n</recursos_del_creador>";
         }
 
         return implode("\n\n", $sections);
@@ -478,25 +484,18 @@ PROMPT;
         }
 
         return $chapters->map(static function (StoryChapter $chapter): string {
-            $cleanContent = trim(preg_replace('/\s+/', ' ', $chapter->content) ?? $chapter->content);
-            $len = mb_strlen($cleanContent);
+            $content = trim($chapter->content);
+            $lines = [
+                "### Capítulo {$chapter->chapter_number}: {$chapter->title}",
+                $content,
+            ];
 
-            if ($len > 620) {
-                $head = rtrim(mb_substr($cleanContent, 0, 210));
-                $midStart = max(210, (int) floor(($len - 220) / 2));
-                $mid = trim(mb_substr($cleanContent, $midStart, 220));
-                $tail = ltrim(mb_substr($cleanContent, -170));
-                $excerpt = "{$head} [...] {$mid} [...] {$tail}";
-            } else {
-                $excerpt = $cleanContent;
+            if ($chapter->highlight_quote !== null && trim($chapter->highlight_quote) !== '') {
+                $lines[] = 'Cita destacada: '.trim($chapter->highlight_quote);
             }
 
-            $quotePart = ($chapter->highlight_quote !== null && trim($chapter->highlight_quote) !== '')
-                ? ' | Cita destacada: '.trim($chapter->highlight_quote)
-                : '';
-
-            return "- Cap. {$chapter->chapter_number} \"{$chapter->title}\": {$excerpt}{$quotePart}";
-        })->implode("\n");
+            return implode("\n", $lines);
+        })->implode("\n\n");
     }
 
     private function formatPublishedResourcesDigest(): string
