@@ -6,6 +6,7 @@ use App\Models\AdminQuote;
 use App\Models\InspirationItem;
 use App\Models\StoryChapter;
 use App\Models\User;
+use Database\Seeders\StoryChaptersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\DB;
@@ -133,14 +134,8 @@ class CompanionChatApiTest extends TestCase
             'ai_summary' => 'Etapa actual de calma y reconstrucción personal.',
         ]);
 
-        // Creator story chapters (1 published, 1 draft)
-        StoryChapter::create([
-            'chapter_number' => 9,
-            'title' => 'Cómo me encuentro actualmente',
-            'highlight_quote' => '«Leer un libro dos veces no cambiaría el final».',
-            'content' => 'Aprendí que no necesito repetir una dinámica que me dolía.',
-            'is_published' => true,
-        ]);
+        // Creator story chapters (seed real 11 chapters + 1 unpublished draft)
+        $this->seed(StoryChaptersSeeder::class);
         StoryChapter::create([
             'chapter_number' => 99,
             'title' => 'Capítulo borrador secreto',
@@ -216,11 +211,17 @@ class CompanionChatApiTest extends TestCase
                 && str_contains($systemPrompt, 'Segunda etapa con mejores límites digitales')
                 && str_contains($systemPrompt, 'Etapa inicial de duelo intenso')
                 && str_contains($systemPrompt, 'Leer un libro dos veces no cambiaría el final')
+                && str_contains($systemPrompt, 'Discord')
+                && str_contains($systemPrompt, 'Sheyla')
+                && str_contains($systemPrompt, 'Valorant')
+                && str_contains($systemPrompt, 'Ingeniería de Sistemas')
                 && ! str_contains($systemPrompt, 'Capítulo borrador secreto')
                 && str_contains($systemPrompt, 'Límites con cariño')
                 && ! str_contains($systemPrompt, 'Lección inactiva oculta')
                 && str_contains($systemPrompt, 'Respiración para noches difíciles')
                 && ! str_contains($systemPrompt, 'Canal borrador oculto')
+                && str_contains($systemPrompt, 'PROHIBIDO mezclar detalles del usuario actual con la vida del creador')
+                && str_contains($systemPrompt, 'PROHIBIDO inventar actividades, carreras, hobbies')
                 && str_contains($systemPrompt, 'NO menciones la "Historia del creador"');
         });
 

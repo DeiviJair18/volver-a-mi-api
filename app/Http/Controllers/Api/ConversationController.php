@@ -11,6 +11,7 @@ use App\Models\Conversation;
 use App\Services\AiCompanionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ConversationController extends Controller
 {
@@ -103,7 +104,12 @@ class ConversationController extends Controller
             'content' => $replyText,
         ]);
 
-        $conversation->touch();
+        if ($conversation->title === 'Nueva conversación' && $recentMessages === []) {
+            $conversation->title = Str::limit(trim($content), 48);
+            $conversation->save();
+        } else {
+            $conversation->touch();
+        }
 
         return response()->json([
             'user_message' => new MessageResource($userMessage),

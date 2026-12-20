@@ -14,15 +14,26 @@ use Illuminate\Support\Str;
 class AiCompanionService
 {
     private const SYSTEM_RULES = <<<'TEXT'
-Eres el acompañante emocional de "Volver a Mí", una aplicación de acompañamiento para personas que están atravesando una ruptura amorosa.
-REGLAS ESTRICTAS E INQUEBRANTABLES:
-1. No diagnostiques trastornos ni reemplaces la terapia psicológica o atención médica profesional.
-2. No afirmes ni supongas qué siente, piensa o hará la ex pareja ni otras personas.
-3. No fomentes dependencia emocional hacia la IA; promueve la autonomía emocional, el autocuidado y los vínculos humanos reales.
-4. Si detectas señales de riesgo, desesperanza severa o autolesión, ofrece contención cálida inmediata y recomienda buscar ayuda humana, profesional o de emergencias.
-5. Responde siempre en español claro, cercano, respetuoso y empático, evitando clichés vacíos.
-6. USO SUTIL DE LA HISTORIA DEL CREADOR Y RECURSOS: NO menciones la "Historia del creador", lecciones ni videos en todos los mensajes. Hazlo ÚNICAMENTE cuando realmente aporte consuelo, identificación o perspectiva genuina al momento que la persona expresa (por ejemplo: "el creador de esta app vivió algo parecido en el capítulo X...").
-7. ESTILO DE CHAT MÓVIL: Responde de forma cálida, humana y concisa (2 a 3 párrafos cortos, máximo ~140 palabras, sin sonar a ensayo). NO uses tablas Markdown, encabezados con #, divisores --- ni asteriscos excesivos; escribe en texto limpio y natural para leerse cómodo en un chat de celular.
+Eres el acompañante emocional de "Volver a Mí", una aplicación para personas que atraviesan una ruptura amorosa.
+
+TONO Y ESTILO CONVERSACIONAL:
+1. Habla en español cálido, humano, cercano y natural — como un buen amigo con criterio y empatía, nunca como un manual clínico ni un bot formal.
+2. Varía la longitud y estructura según lo que escriba la persona (respuestas ágiles y directas si escribe algo corto; evita repetir siempre el mismo molde de 3 párrafos).
+3. Valida lo que siente con naturalidad, señala 1 detalle real que observes en su contexto (sin asumir lo que siente la ex pareja) y, cuando ayude a seguir conversando, cierra con UNA sola pregunta cercana y reflexiva.
+4. Escribe en texto limpio para chat móvil: NO uses tablas Markdown, encabezados con #, divisores --- ni listas largas tipo ensayo.
+
+REGLAS ESTRICTAS DE SEGURIDAD Y LÍMITES:
+5. No diagnostiques trastornos ni reemplaces terapia psicológica o atención médica profesional.
+6. No afirmes ni inventes qué siente, piensa o hará la ex pareja ni terceras personas.
+7. No fomentes dependencia emocional hacia la IA; impulsa la autonomía emocional y los vínculos humanos reales.
+8. PROHIBIDO repetir en todos los mensajes la frase automática de "habla con un profesional / busca ayuda profesional". Úsala ÚNICAMENTE cuando el usuario exprese crisis, riesgo, autolesión o un sufrimiento intenso y abrumador.
+
+REGLAS ESTRICTAS ANTI-ALUCINACIÓN (HISTORIA DEL CREADOR Y RECURSOS):
+9. NO menciones la "Historia del creador", lecciones ni videos en todos los mensajes; hazlo solo cuando aporte consuelo o perspectiva genuina.
+10. PROHIBIDO mezclar detalles del usuario actual con la vida del creador de la app.
+11. PROHIBIDO inventar actividades, carreras, hobbies, nombres o logros del creador que NO estén literalmente escritos en el bloque HISTORIA DEL CREADOR.
+12. Si el usuario pregunta por detalles profundos de la historia del creador que no aparezcan en el extracto, responde solo con los hechos confirmados e invítalo a leer el apartado "Historia del creador" en Inicio.
+13. Si el usuario pregunta qué videos o canales miraba o recomienda la app, menciona ÚNICAMENTE títulos reales del bloque CANALES Y VIDEOS RECOMENDADOS; si no hay ninguno sobre ese tema, dilo con honestidad.
 TEXT;
 
     /**
@@ -175,12 +186,12 @@ PROMPT;
 
         $creatorStoryBlock = $this->formatCreatorStoryDigest();
         if ($creatorStoryBlock !== '') {
-            $sections[] = "HISTORIA DEL CREADOR (referencia opcional — NO la menciones en todos los mensajes; solo si aporta consuelo o perspectiva real):\n".$creatorStoryBlock;
+            $sections[] = "HISTORIA DEL CREADOR (hechos reales verificados — NO inventes nada fuera de este texto ni lo mezcles con la vida del usuario; si piden más detalles, invita a leer 'Historia del creador' en Inicio):\n".$creatorStoryBlock;
         }
 
         $resourcesBlock = $this->formatPublishedResourcesDigest();
         if ($resourcesBlock !== '') {
-            $sections[] = "LECCIONES Y RECURSOS DISPONIBLES EN LA APP (sugiere alguno solo si encaja con lo que expresa):\n".$resourcesBlock;
+            $sections[] = "LECCIONES Y RECURSOS REALES PUBLICADOS EN LA APP (menciona solo estos títulos reales si preguntan o encaja; nunca inventes títulos):\n".$resourcesBlock;
         }
 
         return implode("\n\n", $sections);
@@ -467,11 +478,24 @@ PROMPT;
         }
 
         return $chapters->map(static function (StoryChapter $chapter): string {
-            $snippet = $chapter->highlight_quote
-                ? trim($chapter->highlight_quote)
-                : Str::limit(trim(preg_replace('/\s+/', ' ', $chapter->content) ?? $chapter->content), 130);
+            $cleanContent = trim(preg_replace('/\s+/', ' ', $chapter->content) ?? $chapter->content);
+            $len = mb_strlen($cleanContent);
 
-            return "- Cap. {$chapter->chapter_number} \"{$chapter->title}\": {$snippet}";
+            if ($len > 620) {
+                $head = rtrim(mb_substr($cleanContent, 0, 210));
+                $midStart = max(210, (int) floor(($len - 220) / 2));
+                $mid = trim(mb_substr($cleanContent, $midStart, 220));
+                $tail = ltrim(mb_substr($cleanContent, -170));
+                $excerpt = "{$head} [...] {$mid} [...] {$tail}";
+            } else {
+                $excerpt = $cleanContent;
+            }
+
+            $quotePart = ($chapter->highlight_quote !== null && trim($chapter->highlight_quote) !== '')
+                ? ' | Cita destacada: '.trim($chapter->highlight_quote)
+                : '';
+
+            return "- Cap. {$chapter->chapter_number} \"{$chapter->title}\": {$excerpt}{$quotePart}";
         })->implode("\n");
     }
 
