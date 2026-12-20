@@ -15,6 +15,7 @@ use Laravel\Sanctum\HasApiTokens;
 #[Fillable([
     'name',
     'email',
+    'role',
     'password',
     'google_id',
     'avatar_url',
@@ -74,6 +75,11 @@ class User extends Authenticatable
         return $diff > 0 ? (int) $diff : 0;
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
+
     public function hasOnboarding(): bool
     {
         return $this->onboarding_completed_at !== null;
@@ -81,7 +87,17 @@ class User extends Authenticatable
 
     public function userContext(): HasOne
     {
-        return $this->hasOne(UserContext::class);
+        return $this->hasOne(UserContext::class)
+            ->where('is_current', true)
+            ->orderByDesc('version_number')
+            ->orderByDesc('id');
+    }
+
+    public function userContexts(): HasMany
+    {
+        return $this->hasMany(UserContext::class)
+            ->orderByDesc('version_number')
+            ->orderByDesc('id');
     }
 
     public function dailyMessages(): HasMany
@@ -117,5 +133,10 @@ class User extends Authenticatable
     public function postReports(): HasMany
     {
         return $this->hasMany(PostReport::class);
+    }
+
+    public function inspirationItems(): HasMany
+    {
+        return $this->hasMany(InspirationItem::class, 'author_id');
     }
 }

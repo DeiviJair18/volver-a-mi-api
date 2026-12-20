@@ -3,8 +3,11 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\DailyProgressController;
+use App\Http\Controllers\Api\InspirationController;
+use App\Http\Controllers\Api\LessonController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\PostController;
+use App\Http\Controllers\Api\StoryChapterController;
 use Illuminate\Support\Facades\Route;
 
 // Rutas públicas
@@ -34,6 +37,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/onboarding', [OnboardingController::class, 'store']);
     Route::get('/context', [OnboardingController::class, 'showContext']);
     Route::put('/context', [OnboardingController::class, 'updateContext']);
+    Route::post('/context/update', [OnboardingController::class, 'updateContext']);
     Route::post('/journey/start-date', [OnboardingController::class, 'updateJourneyStartDate']);
 
     // Inicio / progreso diario
@@ -56,4 +60,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/posts/{post}/comments', [PostController::class, 'storeComment']);
     Route::post('/posts/{post}/reactions', [PostController::class, 'toggleReaction']);
     Route::post('/posts/{post}/report', [PostController::class, 'report']);
+
+    // Historia del creador (librito — solo lectura)
+    Route::get('/story-chapters', [StoryChapterController::class, 'index']);
+
+    // Lecciones activas del panel admin (solo lectura)
+    Route::get('/lessons', [LessonController::class, 'index']);
+
+    // Canales y Videos (solo lectura para la app móvil)
+    Route::get('/inspiration', [InspirationController::class, 'index']);
+    Route::get('/inspiration/{inspirationItem}', [InspirationController::class, 'show']);
 });

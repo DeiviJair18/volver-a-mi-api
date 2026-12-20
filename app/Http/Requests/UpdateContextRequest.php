@@ -17,13 +17,19 @@ class UpdateContextRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'situation' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'main_difficulty' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'recurring_thoughts' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'triggers' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'emotional_need' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'goal' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'ai_summary' => ['sometimes', 'nullable', 'string', 'max:3000'],
+            'raw_story' => ['required', 'string', 'min:15', 'max:5000'],
+            'force' => ['sometimes', 'boolean'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'raw_story.required' => 'Cuéntanos cómo te encuentras en esta etapa.',
+            'raw_story.min' => 'Escribe al menos 15 caracteres para actualizar tu contexto emocional.',
         ];
     }
 }

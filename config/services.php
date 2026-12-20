@@ -36,9 +36,10 @@ return [
     ],
 
     'ai' => [
-        'provider' => env('AI_PROVIDER', 'gemini'),
+        'provider' => env('AI_PROVIDER', 'groq'),
+        'base_url' => env('AI_BASE_URL', 'https://api.groq.com/openai/v1'),
         'api_key' => env('AI_API_KEY'),
-        'model' => env('AI_MODEL', 'gemini-2.5-flash'),
+        'model' => env('AI_MODEL', 'openai/gpt-oss-120b'),
     ],
 
     'google' => [

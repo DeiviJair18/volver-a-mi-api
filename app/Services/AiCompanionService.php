@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\AdminQuote;
+use App\Models\InspirationItem;
+use App\Models\StoryChapter;
 use App\Models\User;
 use App\Models\UserContext;
 use Illuminate\Support\Facades\Http;
@@ -11,30 +14,32 @@ use Illuminate\Support\Str;
 class AiCompanionService
 {
     private const SYSTEM_RULES = <<<'TEXT'
-Eres el acompañante emocional de "Volver a Mí", una aplicación de acompañamiento para personas que están atravesando una ruptura amorosa.
-REGLAS ESTRICTAS E INQUEBRANTABLES:
-1. No diagnostiques trastornos ni reemplaces la terapia psicológica o atención médica profesional.
-2. No afirmes ni supongas qué siente, piensa o hará la ex pareja ni otras personas.
-3. No fomentes dependencia emocional hacia la IA; promueve la autonomía emocional, el autocuidado y los vínculos humanos reales.
-4. Si detectas señales de riesgo, desesperanza severa o autolesión, ofrece contención cálida inmediata y recomienda buscar ayuda humana, profesional o de emergencias.
-5. Responde siempre en español claro, cercano, respetuoso y empático, evitando clichés vacíos.
+Eres el acompañante emocional de "Volver a Mí", una aplicación para personas que atraviesan una ruptura amorosa.
+
+TONO Y ESTILO CONVERSACIONAL:
+1. Habla en español cálido, humano, cercano y natural — como un buen amigo con criterio y empatía, nunca como un manual clínico ni un bot formal.
+2. Varía la longitud y estructura según lo que escriba la persona (respuestas ágiles y directas si escribe algo corto; evita repetir siempre el mismo molde de 3 párrafos).
+3. Valida lo que siente con naturalidad y señala 1 detalle real que observes en `<historia_del_usuario>` (sin asumir lo que siente la ex pareja).
+4. NO es obligatorio terminar con una pregunta. Usa como máximo UNA pregunta corta y natural solo cuando realmente aporte a la conversación; si el usuario se está desahogando, cerrando una idea o haciendo una pregunta directa, termina con una reflexión cálida y sin preguntar nada.
+5. Evita preguntas con tono de terapia o coaching tipo "¿Qué pequeño paso podrías dar ahora mismo...?". Habla natural, cercano y directo.
+6. Escribe en texto limpio para chat móvil: NO uses tablas Markdown, encabezados con #, divisores --- ni asteriscos de negrita (**).
+
+REGLAS ESTRICTAS DE SEGURIDAD Y LÍMITES:
+7. No diagnostiques trastornos ni reemplaces terapia psicológica o atención médica profesional.
+8. No afirmes ni inventes qué siente, piensa o hará la ex pareja ni terceras personas.
+9. No fomentes dependencia emocional hacia la IA; impulsa la autonomía emocional y los vínculos humanos reales.
+10. PROHIBIDO repetir en todos los mensajes la frase automática de "habla con un profesional / busca ayuda profesional". Úsala ÚNICAMENTE cuando el usuario exprese crisis, riesgo, autolesión o un sufrimiento intenso y abrumador.
+
+REGLAS ESTRICTAS ANTI-ALUCINACIÓN (SEPARACIÓN DE HISTORIAS Y RECURSOS):
+11. PROHIBIDO mezclar hechos de `<historia_del_usuario>` con `<historia_del_creador>`. Son DOS personas completamente diferentes.
+12. Si te preguntan por la historia, acciones o sentimientos del creador (Deivi), responde ÚNICAMENTE con hechos que aparezcan literalmente dentro de `<historia_del_creador>`. Nunca inventes actividades ni copies detalles del usuario actual.
+13. Sigue mencionando `<historia_del_creador>` solo cuando realmente aporte valor o el usuario pregunte por ella; no la fuerces en cada respuesta.
+14. Si te preguntan por detalles profundos de la historia del creador que no aparezcan en `<historia_del_creador>`, responde solo con lo confirmado e invita a leer el apartado "Historia del creador" en Inicio.
+15. Si el usuario pregunta qué videos, canales o lecciones recomienda la app, menciona ÚNICAMENTE títulos reales listados dentro de `<recursos_del_creador>`; si no hay ninguno sobre ese tema, dilo con honestidad.
 TEXT;
 
-    private string $provider;
-
-    private ?string $apiKey;
-
-    private string $model;
-
-    public function __construct()
-    {
-        $this->provider = (string) config('services.ai.provider', 'gemini');
-        $this->apiKey = config('services.ai.api_key');
-        $this->model = (string) config('services.ai.model', 'gemini-2.5-flash');
-    }
-
     /**
-     * Analiza la historia inicial del usuario y devuelve campos estructurados.
+     * Analiza la historia o actualización de etapa del usuario y devuelve campos estructurados.
      *
      * @return array{
      *     situation: string,
@@ -54,7 +59,7 @@ TEXT;
 
         $profile = $this->formatUserProfile($user);
         $prompt = <<<PROMPT
-Analiza con empatía la historia de ruptura de esta persona y extrae un resumen estructurado en español.
+Analiza con empatía el contexto emocional actual de esta persona y extrae un resumen estructurado en español.
 Devuelve EXCLUSIVAMENTE un objeto JSON válido con exactamente estas 7 claves de texto:
 - situation
 - main_difficulty
@@ -67,7 +72,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido con exactamente estas 7 claves de
 Perfil del usuario:
 {$profile}
 
-Historia compartida:
+Texto compartido por el usuario:
 "{$rawStory}"
 PROMPT;
 
@@ -122,7 +127,12 @@ PROMPT;
     }
 
     /**
-     * Responde en el chat contextual usando el perfil, user_context y los últimos 12 mensajes.
+     * Responde en el chat contextual usando:
+     * - perfil básico del usuario
+     * - contexto actual + hasta 2 contextos anteriores (evolución)
+     * - últimos 12 mensajes del chat
+     * - extracto compacto de la Historia del creador (story_chapters)
+     * - títulos de lecciones y videos/canales publicados
      *
      * @param  array<int, array{role: string, content: string}>  $recentMessages
      */
@@ -138,10 +148,7 @@ PROMPT;
             return $this->fallbackReply($user, $context, $trimmedHistory, $userMessage);
         }
 
-        $systemInstruction = self::SYSTEM_RULES."\n\n"
-            ."CONTEXTO DE LA PERSONA (úsalo con tacto sin repetirlo mecánicamente):\n"
-            .$this->formatUserProfile($user)."\n"
-            .$this->formatUserContext($context);
+        $systemInstruction = $this->buildReplySystemPrompt($user, $context);
 
         $conversationTurns = [];
         foreach ($trimmedHistory as $item) {
@@ -166,9 +173,71 @@ PROMPT;
         return $this->fallbackReply($user, $context, $trimmedHistory, $userMessage);
     }
 
+    private function buildReplySystemPrompt(User $user, ?UserContext $context): string
+    {
+        $userParts = [
+            "PERFIL BÁSICO:\n".$this->formatUserProfile($user),
+            "CONTEXTO EMOCIONAL ACTUAL:\n".$this->formatUserContext($context),
+        ];
+
+        $evolutionBlock = $this->formatPreviousContexts($user, $context);
+        if ($evolutionBlock !== '') {
+            $userParts[] = "ETAPAS ANTERIORES ARCHIVADAS (evolución):\n".$evolutionBlock;
+        }
+
+        $sections = [
+            self::SYSTEM_RULES,
+            "<historia_del_usuario>\n".implode("\n\n", $userParts)."\n</historia_del_usuario>",
+        ];
+
+        $creatorStoryBlock = $this->formatCreatorStoryDigest();
+        if ($creatorStoryBlock !== '') {
+            $sections[] = "<historia_del_creador>\n".$creatorStoryBlock."\n</historia_del_creador>";
+        }
+
+        $resourcesBlock = $this->formatPublishedResourcesDigest();
+        if ($resourcesBlock !== '') {
+            $sections[] = "<recursos_del_creador>\n".$resourcesBlock."\n</recursos_del_creador>";
+        }
+
+        return implode("\n\n", $sections);
+    }
+
+    private function provider(): string
+    {
+        return strtolower(trim((string) config('services.ai.provider', 'groq')));
+    }
+
+    private function baseUrl(): string
+    {
+        $configured = trim((string) config('services.ai.base_url', 'https://api.groq.com/openai/v1'));
+
+        if ($configured === '') {
+            return $this->provider() === 'openai'
+                ? 'https://api.openai.com/v1'
+                : 'https://api.groq.com/openai/v1';
+        }
+
+        return rtrim($configured, '/');
+    }
+
+    private function apiKey(): ?string
+    {
+        $key = config('services.ai.api_key');
+
+        return is_string($key) ? trim($key) : null;
+    }
+
+    private function model(): string
+    {
+        return trim((string) config('services.ai.model', 'openai/gpt-oss-120b'));
+    }
+
     private function hasApiKey(): bool
     {
-        return is_string($this->apiKey) && trim($this->apiKey) !== '';
+        $key = $this->apiKey();
+
+        return $key !== null && $key !== '';
     }
 
     /**
@@ -176,22 +245,67 @@ PROMPT;
      */
     private function callAiProvider(string $systemPrompt, array $messages, bool $expectJson = false): ?string
     {
+        $provider = $this->provider();
+
         try {
-            if ($this->provider === 'gemini') {
-                return $this->callGemini($systemPrompt, $messages, $expectJson);
+            if ($provider === 'groq' || $provider === 'openai') {
+                return $this->callOpenAiCompatible($systemPrompt, $messages, $expectJson);
             }
 
-            if ($this->provider === 'openai') {
-                return $this->callOpenAi($systemPrompt, $messages, $expectJson);
+            if ($provider === 'gemini') {
+                return $this->callGemini($systemPrompt, $messages, $expectJson);
             }
         } catch (\Throwable $e) {
             Log::warning('AiCompanionService provider request failed; falling back to local mode.', [
-                'provider' => $this->provider,
+                'provider' => $provider,
                 'error' => $e->getMessage(),
             ]);
         }
 
         return null;
+    }
+
+    /**
+     * Cliente HTTP compatible con OpenAI / Groq ({AI_BASE_URL}/chat/completions).
+     *
+     * @param  array<int, array{role: string, content: string}>  $messages
+     */
+    private function callOpenAiCompatible(string $systemPrompt, array $messages, bool $expectJson): ?string
+    {
+        $chatMessages = array_merge(
+            [['role' => 'system', 'content' => $systemPrompt]],
+            $messages,
+        );
+
+        $payload = [
+            'model' => $this->model(),
+            'messages' => $chatMessages,
+            'temperature' => $expectJson ? 0.3 : 0.7,
+        ];
+
+        if ($expectJson) {
+            $payload['response_format'] = ['type' => 'json_object'];
+        }
+
+        $endpoint = $this->baseUrl().'/chat/completions';
+
+        $response = Http::withToken((string) $this->apiKey())
+            ->acceptJson()
+            ->timeout(40)
+            ->post($endpoint, $payload);
+
+        if (! $response->successful()) {
+            Log::warning('AI OpenAI-compatible API returned non-success status.', [
+                'provider' => $this->provider(),
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        $content = data_get($response->json(), 'choices.0.message.content');
+
+        return is_string($content) ? $content : null;
     }
 
     /**
@@ -226,11 +340,11 @@ PROMPT;
 
         $url = sprintf(
             'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s',
-            urlencode($this->model),
-            urlencode((string) $this->apiKey),
+            urlencode($this->model()),
+            urlencode((string) $this->apiKey()),
         );
 
-        $response = Http::timeout(20)->post($url, $payload);
+        $response = Http::timeout(40)->post($url, $payload);
 
         if (! $response->successful()) {
             Log::warning('Gemini API returned non-success status.', [
@@ -241,41 +355,6 @@ PROMPT;
         }
 
         return data_get($response->json(), 'candidates.0.content.parts.0.text');
-    }
-
-    /**
-     * @param  array<int, array{role: string, content: string}>  $messages
-     */
-    private function callOpenAi(string $systemPrompt, array $messages, bool $expectJson): ?string
-    {
-        $chatMessages = array_merge(
-            [['role' => 'system', 'content' => $systemPrompt]],
-            $messages,
-        );
-
-        $payload = [
-            'model' => $this->model,
-            'messages' => $chatMessages,
-            'temperature' => $expectJson ? 0.3 : 0.7,
-        ];
-
-        if ($expectJson) {
-            $payload['response_format'] = ['type' => 'json_object'];
-        }
-
-        $response = Http::withToken((string) $this->apiKey)
-            ->timeout(20)
-            ->post('https://api.openai.com/v1/chat/completions', $payload);
-
-        if (! $response->successful()) {
-            Log::warning('OpenAI API returned non-success status.', [
-                'status' => $response->status(),
-            ]);
-
-            return null;
-        }
-
-        return data_get($response->json(), 'choices.0.message.content');
     }
 
     /**
@@ -295,6 +374,14 @@ PROMPT;
         $clean = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $clean) ?? $clean;
 
         $decoded = json_decode($clean, true);
+        if (! is_array($decoded)) {
+            $start = strpos($clean, '{');
+            $end = strrpos($clean, '}');
+            if ($start !== false && $end !== false && $end > $start) {
+                $decoded = json_decode(substr($clean, $start, $end - $start + 1), true);
+            }
+        }
+
         if (! is_array($decoded)) {
             return null;
         }
@@ -353,16 +440,105 @@ PROMPT;
         }
 
         $lines = array_filter([
+            $context->raw_story ? 'Relato actual (v'.($context->version_number ?? 1).'): '.Str::limit($context->raw_story, 700) : null,
+            $context->ai_summary ? 'Resumen: '.$context->ai_summary : null,
             $context->situation ? 'Situación: '.$context->situation : null,
             $context->main_difficulty ? 'Dificultad principal: '.$context->main_difficulty : null,
-            $context->recurring_thoughts ? 'Pensamientos recurrentes: '.$context->recurring_thoughts : null,
             $context->triggers ? 'Detonantes: '.$context->triggers : null,
-            $context->emotional_need ? 'Necesidad emocional: '.$context->emotional_need : null,
             $context->goal ? 'Objetivo personal: '.$context->goal : null,
-            $context->ai_summary ? 'Resumen: '.$context->ai_summary : null,
         ]);
 
         return $lines === [] ? 'Sin detalles adicionales.' : implode("\n", $lines);
+    }
+
+    private function formatPreviousContexts(User $user, ?UserContext $currentContext): string
+    {
+        $query = $user->userContexts()->archived();
+
+        if ($currentContext !== null) {
+            $query->where('id', '!=', $currentContext->id);
+        }
+
+        $previous = $query->limit(2)->get();
+        if ($previous->isEmpty()) {
+            return '';
+        }
+
+        return $previous->map(static function (UserContext $item): string {
+            $date = $item->created_at?->toDateString() ?? 'fecha previa';
+            $summary = $item->ai_summary ?: Str::limit((string) $item->raw_story, 200);
+
+            return "- Etapa v{$item->version_number} ({$date}): {$summary}";
+        })->implode("\n");
+    }
+
+    private function formatCreatorStoryDigest(): string
+    {
+        $chapters = StoryChapter::query()
+            ->published()
+            ->ordered()
+            ->get(['chapter_number', 'title', 'highlight_quote', 'content']);
+
+        if ($chapters->isEmpty()) {
+            return '';
+        }
+
+        return $chapters->map(static function (StoryChapter $chapter): string {
+            $content = trim($chapter->content);
+            $lines = [
+                "### Capítulo {$chapter->chapter_number}: {$chapter->title}",
+                $content,
+            ];
+
+            if ($chapter->highlight_quote !== null && trim($chapter->highlight_quote) !== '') {
+                $lines[] = 'Cita destacada: '.trim($chapter->highlight_quote);
+            }
+
+            return implode("\n", $lines);
+        })->implode("\n\n");
+    }
+
+    private function formatPublishedResourcesDigest(): string
+    {
+        $lines = [];
+
+        $lessons = AdminQuote::query()
+            ->lessons()
+            ->active()
+            ->orderByDesc('publish_date')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get(['title', 'content']);
+
+        if ($lessons->isNotEmpty()) {
+            $titles = $lessons->map(static function (AdminQuote $lesson): string {
+                return ($lesson->title !== null && trim($lesson->title) !== '')
+                    ? trim($lesson->title)
+                    : Str::limit(trim($lesson->content), 60);
+            })->implode('; ');
+            $lines[] = 'Lecciones del creador: '.$titles;
+        }
+
+        $media = InspirationItem::query()
+            ->published()
+            ->whereIn('type', ['video', 'channel'])
+            ->orderByDesc('is_featured')
+            ->orderBy('sort_order')
+            ->orderByDesc('created_at')
+            ->limit(12)
+            ->get(['type', 'title', 'category']);
+
+        if ($media->isNotEmpty()) {
+            $items = $media->map(static function (InspirationItem $item): string {
+                $kind = $item->type === 'channel' ? 'Canal' : 'Video';
+                $cat = $item->category ? " ({$item->category})" : '';
+
+                return "{$kind}: {$item->title}{$cat}";
+            })->implode('; ');
+            $lines[] = 'Canales y videos recomendados: '.$items;
+        }
+
+        return implode("\n", $lines);
     }
 
     /**

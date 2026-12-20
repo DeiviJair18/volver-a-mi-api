@@ -83,12 +83,20 @@ class AuthApiTest extends TestCase
             ->assertJsonStructure(['message']);
     }
 
-    public function test_google_auth_creates_user_and_verifies_audience(): void
+    public function test_google_auth_creates_user_links_existing_email_and_validates_token(): void
     {
         config(['services.google.client_id' => 'expected-client-id.apps.googleusercontent.com']);
 
+        $existingUser = User::factory()->create([
+            'name' => 'Sofía Normal',
+            'email' => 'sofia.existente@example.com',
+            'password' => 'Password123!',
+            'google_id' => null,
+        ]);
+
         Http::fake([
             'https://oauth2.googleapis.com/tokeninfo*' => Http::sequence()
+                ->push(['error_description' => 'Invalid Value'], 400)
                 ->push([
                     'sub' => 'google-sub-999',
                     'email' => 'carlos.google@example.com',
@@ -102,27 +110,58 @@ class AuthApiTest extends TestCase
                     'name' => 'Carlos Google',
                     'picture' => 'https://example.com/carlos.jpg',
                     'aud' => 'expected-client-id.apps.googleusercontent.com',
+                ], 200)
+                ->push([
+                    'sub' => 'google-sub-existing-777',
+                    'email' => 'sofia.existente@example.com',
+                    'name' => 'Sofía Google',
+                    'picture' => 'https://example.com/sofia.jpg',
+                    'aud' => 'expected-client-id.apps.googleusercontent.com',
                 ], 200),
         ]);
 
-        // Mismatched audience rejected with 401
+        // 1) Token rejected by Google tokeninfo -> 401
         $this->postJson('/api/auth/google', [
-            'id_token' => 'fake-token-1',
+            'id_token' => 'expired-or-invalid-token',
+        ])->assertUnauthorized();
+
+        // 2) Mismatched audience -> 401
+        $this->postJson('/api/auth/google', [
+            'id_token' => 'fake-token-wrong-aud',
             'consent_accepted' => true,
         ])->assertUnauthorized();
 
-        // Matching audience creates Google-only user (password null)
+        // 3) Valid token for new account -> creates user with consent_accepted_at and returns { token, token_type, user }
         $this->postJson('/api/auth/google', [
-            'id_token' => 'fake-token-2',
-            'consent_accepted' => true,
+            'id_token' => 'fake-token-new-user',
         ])
             ->assertOk()
+            ->assertJsonStructure([
+                'token',
+                'token_type',
+                'user' => ['id', 'name', 'email', 'role', 'avatar_url', 'days_since_start', 'days_until_start', 'has_onboarding'],
+            ])
+            ->assertJsonPath('token_type', 'Bearer')
             ->assertJsonPath('user.email', 'carlos.google@example.com')
             ->assertJsonPath('user.avatar_url', 'https://example.com/carlos.jpg');
 
-        $user = User::where('google_id', 'google-sub-999')->firstOrFail();
-        $this->assertNull($user->password);
-        $this->assertNotNull($user->consent_accepted_at);
+        $newUser = User::where('google_id', 'google-sub-999')->firstOrFail();
+        $this->assertNull($newUser->password);
+        $this->assertNotNull($newUser->consent_accepted_at);
+
+        // 4) Valid token for existing email -> links google_id without duplicating user
+        $usersBefore = User::count();
+        $this->postJson('/api/auth/google', [
+            'id_token' => 'fake-token-existing-email',
+            'consent_accepted' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('user.id', $existingUser->id)
+            ->assertJsonPath('user.email', 'sofia.existente@example.com')
+            ->assertJsonPath('user.avatar_url', 'https://example.com/sofia.jpg');
+
+        $this->assertSame($usersBefore, User::count());
+        $this->assertSame('google-sub-existing-777', $existingUser->fresh()->google_id);
     }
 
     public function test_delete_account_cascades_user_data(): void
