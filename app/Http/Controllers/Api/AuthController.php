@@ -94,7 +94,9 @@ class AuthController extends Controller
             ->orWhere('email', $email)
             ->first();
 
-        $consentAccepted = $request->boolean('consent_accepted');
+        $consentAccepted = $request->has('consent_accepted')
+            ? $request->boolean('consent_accepted')
+            : true;
 
         if (! $user) {
             $fallbackName = Str::title(Str::before($email, '@'));
@@ -105,7 +107,7 @@ class AuthController extends Controller
                 'password' => null,
                 'google_id' => $googleId,
                 'avatar_url' => $payload['picture'] ?? null,
-                'consent_accepted_at' => $consentAccepted ? now() : null,
+                'consent_accepted_at' => now(),
             ]);
         } else {
             $updates = [];
