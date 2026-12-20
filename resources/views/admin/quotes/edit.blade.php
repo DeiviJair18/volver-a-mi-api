@@ -1,15 +1,15 @@
 @extends('admin.layouts.app')
 
-@section('title', 'Editar frase o lección')
+@section('title', 'Editar contenido del día')
 
 @section('content')
     <div style="margin-bottom:20px;">
         <a href="{{ route('admin.quotes.index') }}" class="btn btn-secondary btn-sm" style="margin-bottom:12px;">
-            ← Volver a Frases y Lecciones
+            ← Volver a Contenido del día
         </a>
-        <h1 style="margin:0; font-size:1.65rem;">Editar frase o lección</h1>
+        <h1 style="margin:0; font-size:1.65rem;">Editar contenido del día</h1>
         <p style="margin:4px 0 0; color:var(--muted);">
-            Actualiza el texto, la fecha de publicación o su estado activo.
+            Actualiza el texto, enlace, fecha visible o estado activo.
         </p>
     </div>
 

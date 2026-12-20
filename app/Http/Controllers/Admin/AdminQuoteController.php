@@ -33,25 +33,34 @@ class AdminQuoteController extends Controller
 
         $items = $query->get();
 
+        $today = now()->toDateString();
+
         $stats = [
             'total' => AdminQuote::count(),
-            'quotes' => AdminQuote::quotes()->active()->count(),
-            'lessons' => AdminQuote::lessons()->active()->count(),
+            'quotes' => AdminQuote::quotes()->active()->forDate($today)->count(),
+            'lessons' => AdminQuote::lessons()->active()->forDate($today)->count(),
+            'media' => AdminQuote::media()->active()->forDate($today)->count(),
         ];
 
         return view('admin.quotes.index', [
             'items' => $items,
             'stats' => $stats,
+            'today' => $today,
             'selectedType' => $type,
             'selectedStatus' => $status,
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
+        $requestedType = (string) $request->query('type', 'quote');
+        $defaultType = in_array($requestedType, AdminQuote::TYPES, true)
+            ? $requestedType
+            : 'quote';
+
         return view('admin.quotes.create', [
             'quote' => new AdminQuote([
-                'type' => 'quote',
+                'type' => $defaultType,
                 'publish_date' => now()->toDateString(),
                 'is_active' => true,
             ]),
@@ -61,19 +70,22 @@ class AdminQuoteController extends Controller
     public function store(StoreAdminQuoteRequest $request): RedirectResponse
     {
         $validated = $request->validated();
+        $isMedia = $validated['type'] === 'media';
 
         AdminQuote::create([
             'author_id' => $request->user()->id,
             'type' => $validated['type'],
             'title' => $validated['title'] ?? null,
-            'content' => $validated['content'],
-            'publish_date' => $validated['publish_date'] ?? null,
+            'content' => $validated['content'] ?? '',
+            'url' => $isMedia ? ($validated['url'] ?? null) : null,
+            'thumbnail_url' => $isMedia ? ($validated['thumbnail_url'] ?? null) : null,
+            'publish_date' => ($validated['publish_date'] ?? null) ?: now()->toDateString(),
             'is_active' => $request->boolean('is_active'),
         ]);
 
         return redirect()
             ->route('admin.quotes.index')
-            ->with('status', 'Frase o lección guardada correctamente.');
+            ->with('status', 'Contenido del día guardado correctamente.');
     }
 
     public function edit(AdminQuote $adminQuote): View
@@ -86,12 +98,15 @@ class AdminQuoteController extends Controller
     public function update(StoreAdminQuoteRequest $request, AdminQuote $adminQuote): RedirectResponse
     {
         $validated = $request->validated();
+        $isMedia = $validated['type'] === 'media';
 
         $adminQuote->update([
             'type' => $validated['type'],
             'title' => $validated['title'] ?? null,
-            'content' => $validated['content'],
-            'publish_date' => $validated['publish_date'] ?? null,
+            'content' => $validated['content'] ?? '',
+            'url' => $isMedia ? ($validated['url'] ?? null) : null,
+            'thumbnail_url' => $isMedia ? ($validated['thumbnail_url'] ?? null) : null,
+            'publish_date' => ($validated['publish_date'] ?? null) ?: now()->toDateString(),
             'is_active' => $request->boolean('is_active'),
         ]);
 

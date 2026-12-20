@@ -1,32 +1,41 @@
 @extends('admin.layouts.app')
 
-@section('title', 'Frases y Lecciones')
+@section('title', 'Contenido del día')
 
 @section('content')
     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:20px;">
         <div>
-            <h1 style="margin:0; font-size:1.7rem;">Frases y Lecciones</h1>
+            <h1 style="margin:0; font-size:1.7rem;">Contenido del día</h1>
             <p style="margin:4px 0 0; color:var(--muted);">
-                Programa una frase del día (tiene prioridad sobre la IA en esa fecha) o publica lecciones para la app.
+                Publica frases, lecciones y videos/posts de TikTok, Instagram o YouTube para una fecha específica. Solo aparecen en Inicio durante ese día; al día siguiente desaparecen automáticamente.
             </p>
         </div>
-        <a href="{{ route('admin.quotes.create') }}" id="btn-create-quote" data-testid="btn-create-quote" class="btn btn-primary">
-            + Nueva frase o lección
-        </a>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <a href="{{ route('admin.quotes.create', ['type' => 'media']) }}" id="btn-create-daily-media" data-testid="btn-create-daily-media" class="btn btn-lime">
+                + Video / Post de hoy
+            </a>
+            <a href="{{ route('admin.quotes.create') }}" id="btn-create-quote" data-testid="btn-create-quote" class="btn btn-primary">
+                + Nueva frase o lección
+            </a>
+        </div>
     </div>
 
     <div class="stats-grid">
         <div class="stat-card dark">
-            <div class="stat-label">Total registros</div>
+            <div class="stat-label">Total histórico</div>
             <div class="stat-value" data-testid="stat-quotes-total">{{ $stats['total'] }}</div>
         </div>
         <div class="stat-card">
-            <div class="stat-label">Frases activas</div>
+            <div class="stat-label">Frases para hoy</div>
             <div class="stat-value" style="color:var(--indigo);" data-testid="stat-quotes-active">{{ $stats['quotes'] }}</div>
         </div>
         <div class="stat-card">
-            <div class="stat-label">Lecciones activas</div>
+            <div class="stat-label">Lecciones para hoy</div>
             <div class="stat-value" style="color:#C2592A;" data-testid="stat-lessons-active">{{ $stats['lessons'] }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Videos / Posts hoy</div>
+            <div class="stat-value" style="color:#0B4F4A;" data-testid="stat-media-today">{{ $stats['media'] }}</div>
         </div>
     </div>
 
@@ -35,9 +44,10 @@
             <div class="form-group">
                 <label for="filter-quote-type">Tipo</label>
                 <select id="filter-quote-type" name="type" data-testid="filter-quote-type">
-                    <option value="">Frases y Lecciones</option>
-                    <option value="quote" @selected($selectedType === 'quote')>Solo Frases</option>
+                    <option value="">Todo el contenido diario</option>
+                    <option value="quote" @selected($selectedType === 'quote')>Solo Frases del día</option>
                     <option value="lesson" @selected($selectedType === 'lesson')>Solo Lecciones</option>
+                    <option value="media" @selected($selectedType === 'media')>Solo Videos / Posts del día</option>
                 </select>
             </div>
             <div class="form-group">
@@ -64,31 +74,63 @@
                     <tr>
                         <th>Contenido</th>
                         <th>Tipo</th>
-                        <th>Fecha</th>
+                        <th>Fecha visible</th>
                         <th>Estado</th>
                         <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($items as $item)
+                        @php
+                            $dateStr = $item->publish_date?->format('Y-m-d');
+                            $isToday = $dateStr === $today;
+                            $isPast = $dateStr !== null && $dateStr < $today;
+                        @endphp
                         <tr id="quote-row-{{ $item->id }}" data-testid="quote-row-{{ $item->id }}">
                             <td>
-                                @if ($item->title)
-                                    <div style="font-weight:700; color:var(--ink);">{{ $item->title }}</div>
-                                @endif
-                                <div style="font-size:0.88rem; color:var(--muted); margin-top:2px;">
-                                    {{ \Illuminate\Support\Str::limit($item->content, 120) }}
+                                <div style="display:flex; align-items:center; gap:12px;">
+                                    @if ($item->type === 'media' && $item->thumbnail_url)
+                                        <img
+                                            src="{{ $item->thumbnail_url }}"
+                                            alt=""
+                                            style="width:56px; height:42px; border-radius:10px; object-fit:cover; border:1px solid var(--border); flex-shrink:0;"
+                                        >
+                                    @endif
+                                    <div>
+                                        @if ($item->title)
+                                            <div style="font-weight:700; color:var(--ink);">{{ $item->title }}</div>
+                                        @endif
+                                        @if ($item->type === 'media' && $item->url)
+                                            <div style="font-size:0.8rem; color:var(--indigo); word-break:break-all; margin-top:2px;">
+                                                {{ \Illuminate\Support\Str::limit($item->url, 72) }}
+                                            </div>
+                                        @endif
+                                        @if ($item->content)
+                                            <div style="font-size:0.86rem; color:var(--muted); margin-top:2px;">
+                                                {{ \Illuminate\Support\Str::limit($item->content, 110) }}
+                                            </div>
+                                        @endif
+                                    </div>
                                 </div>
                             </td>
                             <td>
                                 @if ($item->type === 'quote')
                                     <span class="badge badge-video">Frase del día</span>
-                                @else
+                                @elseif ($item->type === 'lesson')
                                     <span class="badge badge-story">Lección</span>
+                                @else
+                                    <span class="badge badge-channel">Video / Post del día</span>
                                 @endif
                             </td>
                             <td style="font-weight:600; color:var(--muted); white-space:nowrap;">
-                                {{ $item->publish_date?->format('Y-m-d') ?? 'Sin fecha' }}
+                                <div>{{ $dateStr ?? 'Sin fecha' }}</div>
+                                @if ($isToday)
+                                    <span class="badge badge-published" style="margin-top:4px;">Visible hoy</span>
+                                @elseif ($isPast)
+                                    <span class="badge badge-draft" style="margin-top:4px;">Ya pasó</span>
+                                @elseif ($dateStr !== null)
+                                    <span class="badge badge-story" style="margin-top:4px;">Programado</span>
+                                @endif
                             </td>
                             <td>
                                 @if ($item->is_active)
@@ -142,7 +184,7 @@
                     @empty
                         <tr>
                             <td colspan="5" style="text-align:center; padding:36px; color:var(--muted);" data-testid="empty-quotes-list">
-                                Todavía no hay frases ni lecciones registradas.
+                                Todavía no hay contenido diario registrado.
                             </td>
                         </tr>
                     @endforelse

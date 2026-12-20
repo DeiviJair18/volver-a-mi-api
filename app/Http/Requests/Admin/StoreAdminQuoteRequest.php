@@ -18,9 +18,11 @@ class StoreAdminQuoteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => ['required', 'string', Rule::in(['quote', 'lesson'])],
-            'title' => ['nullable', 'string', 'max:160'],
-            'content' => ['required', 'string', 'max:5000'],
+            'type' => ['required', 'string', Rule::in(['quote', 'lesson', 'media'])],
+            'title' => ['nullable', 'required_if:type,media', 'string', 'max:160'],
+            'content' => ['nullable', 'required_unless:type,media', 'string', 'max:5000'],
+            'url' => ['nullable', 'required_if:type,media', 'url', 'max:500'],
+            'thumbnail_url' => ['nullable', 'url', 'max:500'],
             'publish_date' => ['nullable', 'date_format:Y-m-d'],
             'is_active' => ['nullable', 'boolean'],
         ];

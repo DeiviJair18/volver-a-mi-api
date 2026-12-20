@@ -334,7 +334,7 @@
                             data-testid="nav-admin-quotes"
                             class="topbar-tab {{ request()->routeIs('admin.quotes.*') ? 'active' : '' }}"
                         >
-                            Frases y Lecciones
+                            Contenido del día
                         </a>
                     </nav>
                     <div class="topbar-actions">

@@ -66,11 +66,21 @@ class InspirationItem extends Model
      */
     public function resolveEmbedMetadata(): array
     {
-        if ($this->type === 'channel') {
+        return self::resolveEmbedFromUrl($this->url, $this->type !== 'channel');
+    }
+
+    /**
+     * Resuelve embed_url e is_vertical a partir de cualquier URL de YouTube, TikTok o Instagram.
+     *
+     * @return array{embed_url: ?string, is_vertical: bool}
+     */
+    public static function resolveEmbedFromUrl(?string $url, bool $allowEmbed = true): array
+    {
+        if (! $allowEmbed) {
             return ['embed_url' => null, 'is_vertical' => false];
         }
 
-        $rawUrl = trim((string) ($this->url ?? ''));
+        $rawUrl = trim((string) ($url ?? ''));
         if ($rawUrl === '') {
             return ['embed_url' => null, 'is_vertical' => false];
         }

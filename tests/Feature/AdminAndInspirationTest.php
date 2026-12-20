@@ -458,4 +458,65 @@ class AdminAndInspirationTest extends TestCase
             ->assertJsonPath('embed_url', null)
             ->assertJsonPath('is_vertical', false);
     }
+
+    public function test_daily_lessons_and_daily_media_only_appear_for_today_and_include_embed_metadata(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $mobileUser = User::factory()->create(['role' => 'user']);
+        $today = now()->toDateString();
+        $yesterday = now()->subDay()->toDateString();
+
+        $this->actingAs($admin);
+
+        // Yesterday's lesson should NOT show up today
+        $this->post('/admin/quotes', [
+            'type' => 'lesson',
+            'title' => 'Lección de ayer',
+            'content' => 'Esta ya pasó de fecha.',
+            'publish_date' => $yesterday,
+            'is_active' => '1',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        // Today's lesson SHOULD show up today
+        $this->post('/admin/quotes', [
+            'type' => 'lesson',
+            'title' => 'Lección de hoy',
+            'content' => 'Solo vigente hoy.',
+            'publish_date' => $today,
+            'is_active' => '1',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        // Today's TikTok video SHOULD show up with embed_url & is_vertical=true
+        $this->post('/admin/quotes', [
+            'type' => 'media',
+            'title' => 'TikTok motivador de hoy',
+            'content' => 'Me salió hoy y pensé en ustedes.',
+            'url' => 'https://www.tiktok.com/@calma/video/7400000000000000099',
+            'publish_date' => $today,
+            'is_active' => '1',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        // Yesterday's Instagram Reel should NOT show up today
+        $this->post('/admin/quotes', [
+            'type' => 'media',
+            'title' => 'Reel de ayer',
+            'url' => 'https://www.instagram.com/reel/OldReel999/',
+            'publish_date' => $yesterday,
+            'is_active' => '1',
+        ])->assertRedirect(route('admin.quotes.index'));
+
+        Sanctum::actingAs($mobileUser);
+
+        $this->getJson('/api/lessons')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Lección de hoy');
+
+        $this->getJson('/api/daily-media')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'TikTok motivador de hoy')
+            ->assertJsonPath('data.0.embed_url', 'https://www.tiktok.com/embed/v2/7400000000000000099')
+            ->assertJsonPath('data.0.is_vertical', true);
+    }
 }

@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'type',
     'title',
     'content',
+    'url',
+    'thumbnail_url',
     'publish_date',
     'is_active',
 ])]
@@ -20,7 +22,7 @@ class AdminQuote extends Model
 {
     use HasFactory;
 
-    public const TYPES = ['quote', 'lesson'];
+    public const TYPES = ['quote', 'lesson', 'media'];
 
     /**
      * Get the attributes that should be cast.
@@ -53,5 +55,23 @@ class AdminQuote extends Model
     public function scopeLessons(Builder $query): Builder
     {
         return $query->where('type', 'lesson');
+    }
+
+    public function scopeMedia(Builder $query): Builder
+    {
+        return $query->where('type', 'media');
+    }
+
+    public function scopeForDate(Builder $query, string $date): Builder
+    {
+        return $query->whereDate('publish_date', $date);
+    }
+
+    /**
+     * @return array{embed_url: ?string, is_vertical: bool}
+     */
+    public function resolveEmbedMetadata(): array
+    {
+        return InspirationItem::resolveEmbedFromUrl($this->url, $this->type === 'media');
     }
 }

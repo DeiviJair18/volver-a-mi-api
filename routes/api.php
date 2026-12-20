@@ -66,8 +66,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // Historia del creador (librito — solo lectura)
     Route::get('/story-chapters', [StoryChapterController::class, 'index']);
 
-    // Lecciones activas del panel admin (solo lectura)
+    // Lecciones y videos/posts diarios del creador (solo vigentes para el día de hoy)
     Route::get('/lessons', [LessonController::class, 'index']);
+    Route::get('/daily-media', [LessonController::class, 'dailyMedia']);
 
     // Canales y Videos (solo lectura para la app móvil)
     Route::get('/inspiration', [InspirationController::class, 'index']);
