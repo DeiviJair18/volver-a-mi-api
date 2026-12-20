@@ -58,4 +58,91 @@ class InspirationItem extends Model
             ->orderBy('sort_order')
             ->orderByDesc('created_at');
     }
+
+    /**
+     * Calcula embed_url e is_vertical para reproducción embebida segura en la app móvil.
+     *
+     * @return array{embed_url: ?string, is_vertical: bool}
+     */
+    public function resolveEmbedMetadata(): array
+    {
+        if ($this->type === 'channel') {
+            return ['embed_url' => null, 'is_vertical' => false];
+        }
+
+        $rawUrl = trim((string) ($this->url ?? ''));
+        if ($rawUrl === '') {
+            return ['embed_url' => null, 'is_vertical' => false];
+        }
+
+        $parts = parse_url($rawUrl);
+        if (! is_array($parts)) {
+            return ['embed_url' => null, 'is_vertical' => false];
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $path = (string) ($parts['path'] ?? '');
+        $query = (string) ($parts['query'] ?? '');
+
+        // YouTube Shorts & standard videos
+        if (str_contains($host, 'youtube.com') || $host === 'youtu.be' || str_ends_with($host, '.youtu.be')) {
+            if (preg_match('#^/shorts/([A-Za-z0-9_-]{6,})#', $path, $m)) {
+                return [
+                    'embed_url' => 'https://www.youtube.com/embed/'.$m[1].'?rel=0',
+                    'is_vertical' => true,
+                ];
+            }
+
+            if ($host === 'youtu.be' || str_ends_with($host, '.youtu.be')) {
+                if (preg_match('#^/([A-Za-z0-9_-]{6,})#', $path, $m)) {
+                    return [
+                        'embed_url' => 'https://www.youtube.com/embed/'.$m[1].'?rel=0',
+                        'is_vertical' => false,
+                    ];
+                }
+            }
+
+            if (preg_match('#^/(?:embed|live)/([A-Za-z0-9_-]{6,})#', $path, $m)) {
+                return [
+                    'embed_url' => 'https://www.youtube.com/embed/'.$m[1].'?rel=0',
+                    'is_vertical' => false,
+                ];
+            }
+
+            parse_str($query, $queryParams);
+            $videoId = isset($queryParams['v']) && is_string($queryParams['v'])
+                ? trim($queryParams['v'])
+                : '';
+            if ($videoId !== '' && preg_match('/^[A-Za-z0-9_-]{6,}$/', $videoId)) {
+                return [
+                    'embed_url' => 'https://www.youtube.com/embed/'.$videoId.'?rel=0',
+                    'is_vertical' => false,
+                ];
+            }
+        }
+
+        // TikTok videos
+        if (str_contains($host, 'tiktok.com')) {
+            if (preg_match('#/(?:video|embed/v2)/(\d+)#', $path, $m)) {
+                return [
+                    'embed_url' => 'https://www.tiktok.com/embed/v2/'.$m[1],
+                    'is_vertical' => true,
+                ];
+            }
+        }
+
+        // Instagram Posts & Reels
+        if (str_contains($host, 'instagram.com')) {
+            if (preg_match('#^/(p|reel|reels)/([A-Za-z0-9_-]+)#', $path, $m)) {
+                $kind = $m[1] === 'p' ? 'p' : 'reel';
+
+                return [
+                    'embed_url' => "https://www.instagram.com/{$kind}/{$m[2]}/embed",
+                    'is_vertical' => true,
+                ];
+            }
+        }
+
+        return ['embed_url' => null, 'is_vertical' => false];
+    }
 }

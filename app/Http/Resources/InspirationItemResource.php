@@ -16,6 +16,8 @@ class InspirationItemResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $embed = $this->resolveEmbedMetadata();
+
         return [
             'id' => $this->id,
             'type' => $this->type,
@@ -23,6 +25,8 @@ class InspirationItemResource extends JsonResource
             'summary' => $this->summary,
             'content' => $this->content,
             'url' => $this->url,
+            'embed_url' => $embed['embed_url'],
+            'is_vertical' => $embed['is_vertical'],
             'thumbnail_url' => $this->thumbnail_url,
             'category' => $this->category,
             'is_featured' => (bool) $this->is_featured,

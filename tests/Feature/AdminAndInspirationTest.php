@@ -371,4 +371,91 @@ class AdminAndInspirationTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['mood']);
     }
+
+    public function test_inspiration_api_computes_embed_url_and_is_vertical_for_supported_platforms(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $mobileUser = User::factory()->create(['role' => 'user']);
+
+        $ytVideo = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'video',
+            'title' => 'YouTube horizontal',
+            'url' => 'https://www.youtube.com/watch?v=inpok4MKVLM',
+            'is_published' => true,
+            'sort_order' => 1,
+        ]);
+        $ytShort = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'video',
+            'title' => 'YouTube Short',
+            'url' => 'https://www.youtube.com/shorts/AbCdEf12345',
+            'is_published' => true,
+            'sort_order' => 2,
+        ]);
+        $tiktok = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'video',
+            'title' => 'TikTok video',
+            'url' => 'https://www.tiktok.com/@calma/video/7400000000000000001',
+            'is_published' => true,
+            'sort_order' => 3,
+        ]);
+        $igReel = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'video',
+            'title' => 'Instagram Reel',
+            'url' => 'https://www.instagram.com/reel/CxYz123AbC/',
+            'is_published' => true,
+            'sort_order' => 4,
+        ]);
+        $igPost = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'video',
+            'title' => 'Instagram Post',
+            'url' => 'https://www.instagram.com/p/DpQr456XyZ/',
+            'is_published' => true,
+            'sort_order' => 5,
+        ]);
+        $channel = InspirationItem::create([
+            'author_id' => $admin->id,
+            'type' => 'channel',
+            'title' => 'Canal YouTube',
+            'url' => 'https://www.youtube.com/@TEDx',
+            'is_published' => true,
+            'sort_order' => 6,
+        ]);
+
+        Sanctum::actingAs($mobileUser);
+
+        $this->getJson("/api/inspiration/{$ytVideo->id}")
+            ->assertOk()
+            ->assertJsonPath('embed_url', 'https://www.youtube.com/embed/inpok4MKVLM?rel=0')
+            ->assertJsonPath('is_vertical', false);
+
+        $this->getJson("/api/inspiration/{$ytShort->id}")
+            ->assertOk()
+            ->assertJsonPath('embed_url', 'https://www.youtube.com/embed/AbCdEf12345?rel=0')
+            ->assertJsonPath('is_vertical', true);
+
+        $this->getJson("/api/inspiration/{$tiktok->id}")
+            ->assertOk()
+            ->assertJsonPath('embed_url', 'https://www.tiktok.com/embed/v2/7400000000000000001')
+            ->assertJsonPath('is_vertical', true);
+
+        $this->getJson("/api/inspiration/{$igReel->id}")
+            ->assertOk()
+            ->assertJsonPath('embed_url', 'https://www.instagram.com/reel/CxYz123AbC/embed')
+            ->assertJsonPath('is_vertical', true);
+
+        $this->getJson("/api/inspiration/{$igPost->id}")
+            ->assertOk()
+            ->assertJsonPath('embed_url', 'https://www.instagram.com/p/DpQr456XyZ/embed')
+            ->assertJsonPath('is_vertical', true);
+
+        $this->getJson("/api/inspiration/{$channel->id}")
+            ->assertOk()
+            ->assertJsonPath('embed_url', null)
+            ->assertJsonPath('is_vertical', false);
+    }
 }
