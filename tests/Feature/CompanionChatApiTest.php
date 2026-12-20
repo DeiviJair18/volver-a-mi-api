@@ -180,25 +180,36 @@ class CompanionChatApiTest extends TestCase
                     'choices' => [
                         [
                             'message' => [
-                                'content' => 'Qué bonito notar cómo has avanzado desde las noches difíciles hasta esta calma, Mariana.',
+                                'content' => 'Deivi conoció a esa persona en Discord, en FiveM Roleplay, y se apoyó en su mamá Sheyla.',
                             ],
                         ],
                     ],
                 ], 200)
-                ->push(['error' => 'Rate limited'], 500),
+                ->push(['error' => 'Rate limit exceeded'], 429)
+                ->push([
+                    'choices' => [
+                        [
+                            'message' => [
+                                'content' => 'Respuesta real desde modelo de respaldo de Groq.',
+                            ],
+                        ],
+                    ],
+                ], 200)
+                ->push(['error' => 'Server error'], 500),
         ]);
 
         Sanctum::actingAs($user);
         $conv = $this->postJson('/api/conversations', ['title' => 'Charla con Groq'])->assertCreated();
         $conversationId = $conv->json('id');
 
+        // 1) Asking about Deivi injects FULL creator chapters without [...]
         $this->postJson("/api/conversations/{$conversationId}/messages", [
-            'content' => 'Hoy recordé cómo estaba hace dos meses y veo que avancé.',
+            'content' => '¿Cómo fue la historia de Deivi, el creador?',
         ])
             ->assertCreated()
             ->assertJsonPath(
                 'assistant_message.content',
-                'Qué bonito notar cómo has avanzado desde las noches difíciles hasta esta calma, Mariana.',
+                'Deivi conoció a esa persona en Discord, en FiveM Roleplay, y se apoyó en su mamá Sheyla.',
             );
 
         Http::assertSent(function (HttpClientRequest $request): bool {
@@ -231,7 +242,21 @@ class CompanionChatApiTest extends TestCase
                 && str_contains($systemPrompt, 'NO es obligatorio terminar con una pregunta');
         });
 
-        // Second message hits mocked 500 -> graceful empathetic fallback without crashing
+        // 2) On HTTP 429 rate limit, Groq automatically retries with llama-3.3-70b-versatile
+        $this->postJson("/api/conversations/{$conversationId}/messages", [
+            'content' => 'Hoy me siento un poco más en paz conmigo.',
+        ])
+            ->assertCreated()
+            ->assertJsonPath(
+                'assistant_message.content',
+                'Respuesta real desde modelo de respaldo de Groq.',
+            );
+
+        Http::assertSent(function (HttpClientRequest $request): bool {
+            return data_get($request->data(), 'model') === 'llama-3.3-70b-versatile';
+        });
+
+        // 3) On HTTP 500 -> graceful empathetic fallback without crashing
         $fallbackResponse = $this->postJson("/api/conversations/{$conversationId}/messages", [
             'content' => 'Tengo ganas de escribirle ahora mismo.',
         ])->assertCreated();

@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AuthApiTest extends TestCase
@@ -182,5 +185,33 @@ class AuthApiTest extends TestCase
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
         $this->assertDatabaseCount('user_contexts', 0);
         $this->assertDatabaseCount('posts', 0);
+    }
+
+    public function test_user_can_upload_profile_avatar(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create(['avatar_url' => null]);
+        Sanctum::actingAs($user);
+
+        // Minimal valid 1x1 PNG (does not require PHP GD extension)
+        $pngBytes = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        );
+        $file = UploadedFile::fake()->createWithContent('mi-foto.png', (string) $pngBytes);
+
+        $response = $this->post('/api/auth/avatar', [
+            'avatar' => $file,
+        ], ['Accept' => 'application/json']);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('id', $user->id);
+
+        $avatarUrl = (string) $response->json('avatar_url');
+        $this->assertStringContainsString('/storage/avatars/', $avatarUrl);
+
+        $storedRelative = 'avatars/'.basename($avatarUrl);
+        Storage::disk('public')->assertExists($storedRelative);
     }
 }

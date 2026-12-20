@@ -13,6 +13,8 @@ use Illuminate\Support\Str;
 
 class AiCompanionService
 {
+    private const GROQ_FALLBACK_MODEL = 'llama-3.3-70b-versatile';
+
     private const SYSTEM_RULES = <<<'TEXT'
 Eres el acompañante emocional de "Volver a Mí", una aplicación para personas que atraviesan una ruptura amorosa.
 
@@ -138,7 +140,9 @@ PROMPT;
      */
     public function reply(User $user, ?UserContext $context, array $recentMessages, string $userMessage): string
     {
-        $trimmedHistory = array_slice($recentMessages, -12);
+        $needsFullCreatorStory = $this->isAskingAboutCreator($userMessage, $recentMessages);
+        $maxTurns = $needsFullCreatorStory ? 6 : 10;
+        $trimmedHistory = array_slice($recentMessages, -$maxTurns);
 
         if ($this->detectsCrisisSignal($userMessage)) {
             return $this->crisisResponse($user);
@@ -148,7 +152,11 @@ PROMPT;
             return $this->fallbackReply($user, $context, $trimmedHistory, $userMessage);
         }
 
-        $systemInstruction = $this->buildReplySystemPrompt($user, $context);
+        $systemInstruction = $this->buildReplySystemPrompt(
+            $user,
+            $context,
+            includeFullCreatorStory: $needsFullCreatorStory,
+        );
 
         $conversationTurns = [];
         foreach ($trimmedHistory as $item) {
@@ -164,7 +172,13 @@ PROMPT;
             $conversationTurns[] = ['role' => 'user', 'content' => $userMessage];
         }
 
-        $response = $this->callAiProvider($systemInstruction, $conversationTurns);
+        $response = $this->callAiProvider(
+            $systemInstruction,
+            $conversationTurns,
+            compactSystemPrompt: $needsFullCreatorStory
+                ? $this->buildReplySystemPrompt($user, $context, includeFullCreatorStory: false)
+                : null,
+        );
 
         if ($response !== null && trim($response) !== '') {
             return trim($response);
@@ -173,8 +187,11 @@ PROMPT;
         return $this->fallbackReply($user, $context, $trimmedHistory, $userMessage);
     }
 
-    private function buildReplySystemPrompt(User $user, ?UserContext $context): string
-    {
+    private function buildReplySystemPrompt(
+        User $user,
+        ?UserContext $context,
+        bool $includeFullCreatorStory = false,
+    ): string {
         $userParts = [
             "PERFIL BÁSICO:\n".$this->formatUserProfile($user),
             "CONTEXTO EMOCIONAL ACTUAL:\n".$this->formatUserContext($context),
@@ -190,7 +207,9 @@ PROMPT;
             "<historia_del_usuario>\n".implode("\n\n", $userParts)."\n</historia_del_usuario>",
         ];
 
-        $creatorStoryBlock = $this->formatCreatorStoryDigest();
+        $creatorStoryBlock = $includeFullCreatorStory
+            ? $this->formatCreatorStoryDigest()
+            : $this->formatCreatorStoryCompactIndex();
         if ($creatorStoryBlock !== '') {
             $sections[] = "<historia_del_creador>\n".$creatorStoryBlock."\n</historia_del_creador>";
         }
@@ -201,6 +220,36 @@ PROMPT;
         }
 
         return implode("\n\n", $sections);
+    }
+
+    /**
+     * @param  array<int, array{role: string, content: string}>  $recentMessages
+     */
+    private function isAskingAboutCreator(string $userMessage, array $recentMessages): bool
+    {
+        $combined = Str::lower($userMessage);
+        foreach (array_slice($recentMessages, -2) as $msg) {
+            if (($msg['role'] ?? '') === 'user') {
+                $combined .= ' '.Str::lower((string) ($msg['content'] ?? ''));
+            }
+        }
+
+        return Str::contains($combined, [
+            'deivi',
+            'creador',
+            'capítulo',
+            'capitulo',
+            'historia del creador',
+            'camotito',
+            'discord',
+            'sheyla',
+            'qué hubiera hecho',
+            'que hubiera hecho',
+            'como lo super',
+            'cómo lo super',
+            'qué hizo él',
+            'que hizo el',
+        ]);
     }
 
     private function provider(): string
@@ -243,13 +292,22 @@ PROMPT;
     /**
      * @param  array<int, array{role: string, content: string}>  $messages
      */
-    private function callAiProvider(string $systemPrompt, array $messages, bool $expectJson = false): ?string
-    {
+    private function callAiProvider(
+        string $systemPrompt,
+        array $messages,
+        bool $expectJson = false,
+        ?string $compactSystemPrompt = null,
+    ): ?string {
         $provider = $this->provider();
 
         try {
             if ($provider === 'groq' || $provider === 'openai') {
-                return $this->callOpenAiCompatible($systemPrompt, $messages, $expectJson);
+                return $this->callOpenAiCompatible(
+                    $systemPrompt,
+                    $messages,
+                    $expectJson,
+                    $compactSystemPrompt,
+                );
             }
 
             if ($provider === 'gemini') {
@@ -267,18 +325,70 @@ PROMPT;
 
     /**
      * Cliente HTTP compatible con OpenAI / Groq ({AI_BASE_URL}/chat/completions).
+     * Incluye reintento automático con modelo hermano en Groq si recibe 413/429 (TPM).
      *
      * @param  array<int, array{role: string, content: string}>  $messages
      */
-    private function callOpenAiCompatible(string $systemPrompt, array $messages, bool $expectJson): ?string
-    {
+    private function callOpenAiCompatible(
+        string $systemPrompt,
+        array $messages,
+        bool $expectJson,
+        ?string $compactSystemPrompt = null,
+    ): ?string {
+        $primaryModel = $this->model();
+        $result = $this->sendOpenAiCompatibleRequest(
+            $primaryModel,
+            $systemPrompt,
+            $messages,
+            $expectJson,
+        );
+
+        if ($result['content'] !== null) {
+            return $result['content'];
+        }
+
+        // On Groq rate limit (429) or payload/TPM limit (413), retry once with
+        // compact prompt + high-TPM fallback model so the user still gets a real AI reply.
+        if (
+            $this->provider() === 'groq'
+            && in_array($result['status'], [413, 429], true)
+            && $primaryModel !== self::GROQ_FALLBACK_MODEL
+        ) {
+            $retryPrompt = $compactSystemPrompt ?? $systemPrompt;
+            $retryMessages = count($messages) > 6 ? array_slice($messages, -6) : $messages;
+
+            $retry = $this->sendOpenAiCompatibleRequest(
+                self::GROQ_FALLBACK_MODEL,
+                $retryPrompt,
+                $retryMessages,
+                $expectJson,
+            );
+
+            if ($retry['content'] !== null) {
+                return $retry['content'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<int, array{role: string, content: string}>  $messages
+     * @return array{status: int, content: ?string}
+     */
+    private function sendOpenAiCompatibleRequest(
+        string $model,
+        string $systemPrompt,
+        array $messages,
+        bool $expectJson,
+    ): array {
         $chatMessages = array_merge(
             [['role' => 'system', 'content' => $systemPrompt]],
             $messages,
         );
 
         $payload = [
-            'model' => $this->model(),
+            'model' => $model,
             'messages' => $chatMessages,
             'temperature' => $expectJson ? 0.3 : 0.7,
         ];
@@ -297,15 +407,19 @@ PROMPT;
         if (! $response->successful()) {
             Log::warning('AI OpenAI-compatible API returned non-success status.', [
                 'provider' => $this->provider(),
+                'model' => $model,
                 'status' => $response->status(),
             ]);
 
-            return null;
+            return ['status' => $response->status(), 'content' => null];
         }
 
         $content = data_get($response->json(), 'choices.0.message.content');
 
-        return is_string($content) ? $content : null;
+        return [
+            'status' => $response->status(),
+            'content' => is_string($content) ? $content : null,
+        ];
     }
 
     /**
@@ -470,6 +584,28 @@ PROMPT;
 
             return "- Etapa v{$item->version_number} ({$date}): {$summary}";
         })->implode("\n");
+    }
+
+    private function formatCreatorStoryCompactIndex(): string
+    {
+        $chapters = StoryChapter::query()
+            ->published()
+            ->ordered()
+            ->get(['chapter_number', 'title', 'highlight_quote']);
+
+        if ($chapters->isEmpty()) {
+            return '';
+        }
+
+        $lines = $chapters->map(static function (StoryChapter $chapter): string {
+            $quote = ($chapter->highlight_quote !== null && trim($chapter->highlight_quote) !== '')
+                ? ' — '.trim($chapter->highlight_quote)
+                : '';
+
+            return "- Cap. {$chapter->chapter_number}: {$chapter->title}{$quote}";
+        })->implode("\n");
+
+        return "Índice de la Historia del creador (Deivi, 22 años, Ingeniería de Sistemas; conoció a *** en Discord/FiveM Roleplay; se apoyó en su mamá Sheyla, Valorant con amigos, su tesis y aprendió a poner límites). Si el usuario pide más detalles, invítalo a leer 'Historia del creador' en Inicio:\n".$lines;
     }
 
     private function formatCreatorStoryDigest(): string
@@ -642,12 +778,22 @@ PROMPT;
             return "Siento mucho que hoy esté pesando tanto, {$firstName}. Lo que estás sintiendo tiene sentido en medio de una ruptura, y darte espacio para nombrarlo ya es una forma de cuidarte.{$goalLine} Si quieres, cuéntame qué detonó esta sensación hoy o qué actividad sencilla te suele ayudar a bajar un poco la intensidad.";
         }
 
-        $turnCount = count($history);
-        $continuity = $turnCount > 2
-            ? 'He estado siguiendo lo que me compartes y valoro mucho tu honestidad.'
-            : 'Gracias por abrir este espacio para expresar cómo te sientes.';
+        if (Str::contains($lower, ['deivi', 'creador'])) {
+            return "En su historia, Deivi también pasó por ese punto difícil de querer seguir cerca aunque la dinámica ya le dolía, y al final eligió proteger su tranquilidad y concentrarse en sus propias metas. Si quieres leer cómo lo transitó paso a paso, tienes los 11 capítulos completos en 'Historia del creador' desde Inicio.";
+        }
 
-        return "{$firstName}, {$continuity} Atravesar esta etapa toma tiempo y cada día tiene matices distintos. Recuerda que este espacio es solo un apoyo complementario y que contar con personas de confianza o un profesional siempre suma; ¿qué es lo que más pesa en tu mente en este momento para que lo ordenemos juntos?";
+        if (Str::contains($lower, ['tranquilidad', 'paz', 'límites', 'limites', 'elegirme', 'obligar', 'aceptar'])) {
+            return "Se nota mucha claridad en lo que acabas de decir, {$firstName}. Entender que no puedes obligar a nadie a elegirte —sin dejar por eso de ser alguien bueno— es uno de los pasos más sanos del proceso. Cuidar tu paz primero no te hace frío, te hace honesto contigo mismo.";
+        }
+
+        $turnCount = count($history);
+        $replies = [
+            "Te leo con calma, {$firstName}. Es totalmente válido sentir que todo esto revuelve la cabeza; darte este espacio para ponerlo en palabras ayuda a bajar el ruido.",
+            "Gracias por compartirlo tan abierto, {$firstName}. Hay días en los que avanzar se siente lento, pero seguir cuidando tus límites ya es un paso real.",
+            "Tiene mucho sentido lo que sientes ahora mismo, {$firstName}. Tómate un respiro y no te exijas tener todas las respuestas hoy.",
+        ];
+
+        return $replies[$turnCount % count($replies)];
     }
 
     private function detectsCrisisSignal(string $text): bool

@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AuthController extends Controller
@@ -160,6 +161,37 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         return response()->json(new UserResource($request->user()));
+    }
+
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ], [
+            'avatar.required' => 'Selecciona una imagen de perfil.',
+            'avatar.image' => 'El archivo seleccionado debe ser una imagen válida.',
+            'avatar.max' => 'La imagen no debe superar los 4 MB.',
+        ]);
+
+        $user = $request->user();
+        $previousUrl = $user->avatar_url;
+
+        $path = $request->file('avatar')->store('avatars', 'public');
+        $avatarUrl = $request->getSchemeAndHttpHost().'/storage/'.$path;
+
+        $user->update([
+            'avatar_url' => $avatarUrl,
+        ]);
+
+        // Clean up previous locally uploaded avatar if any (never touches external Google URLs)
+        if (is_string($previousUrl) && str_contains($previousUrl, '/storage/avatars/')) {
+            $oldRelative = 'avatars/'.Str::after($previousUrl, '/storage/avatars/');
+            if ($oldRelative !== $path) {
+                Storage::disk('public')->delete($oldRelative);
+            }
+        }
+
+        return response()->json(new UserResource($user->fresh()));
     }
 
     public function destroyAccount(Request $request): JsonResponse
