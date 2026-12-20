@@ -19,9 +19,9 @@ class StoreInspirationItemRequest extends FormRequest
     {
         return [
             'type' => ['required', 'string', Rule::in(['video', 'channel'])],
-            'url' => ['required', 'url', 'max:500'],
+            'url' => ['required', 'url', 'max:2000'],
             'title' => ['required', 'string', 'max:160'],
-            'thumbnail_url' => ['nullable', 'url', 'max:500'],
+            'thumbnail_url' => ['nullable', 'url', 'max:4000'],
             'category' => ['nullable', 'string', 'max:80'],
             'is_featured' => ['nullable', 'boolean'],
             'is_published' => ['nullable', 'boolean'],

@@ -6,7 +6,7 @@
                 id="input-url"
                 name="url"
                 type="url"
-                maxlength="500"
+                maxlength="2000"
                 required
                 value="{{ old('url', $item->url) }}"
                 placeholder="https://www.tiktok.com/@... · https://www.youtube.com/... · https://www.instagram.com/..."
@@ -66,7 +66,7 @@
             id="input-thumbnail-url"
             name="thumbnail_url"
             type="url"
-            maxlength="500"
+            maxlength="4000"
             value="{{ old('thumbnail_url', $item->thumbnail_url) }}"
             placeholder="https://i.ytimg.com/..."
             data-testid="input-thumbnail-url"

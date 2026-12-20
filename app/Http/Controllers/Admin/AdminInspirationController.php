@@ -137,7 +137,7 @@ class AdminInspirationController extends Controller
     public function fetchMetadata(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'url' => ['required', 'url', 'max:500'],
+            'url' => ['required', 'url', 'max:2000'],
         ]);
 
         $url = trim($validated['url']);
