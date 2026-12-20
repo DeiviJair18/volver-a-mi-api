@@ -87,7 +87,17 @@ class User extends Authenticatable
 
     public function userContext(): HasOne
     {
-        return $this->hasOne(UserContext::class);
+        return $this->hasOne(UserContext::class)
+            ->where('is_current', true)
+            ->orderByDesc('version_number')
+            ->orderByDesc('id');
+    }
+
+    public function userContexts(): HasMany
+    {
+        return $this->hasMany(UserContext::class)
+            ->orderByDesc('version_number')
+            ->orderByDesc('id');
     }
 
     public function dailyMessages(): HasMany

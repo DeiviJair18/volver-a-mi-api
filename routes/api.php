@@ -37,6 +37,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/onboarding', [OnboardingController::class, 'store']);
     Route::get('/context', [OnboardingController::class, 'showContext']);
     Route::put('/context', [OnboardingController::class, 'updateContext']);
+    Route::post('/context/update', [OnboardingController::class, 'updateContext']);
     Route::post('/journey/start-date', [OnboardingController::class, 'updateJourneyStartDate']);
 
     // Inicio / progreso diario

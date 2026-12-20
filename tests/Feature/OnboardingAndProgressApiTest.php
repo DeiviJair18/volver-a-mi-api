@@ -51,19 +51,61 @@ class OnboardingAndProgressApiTest extends TestCase
         $rawRow = DB::table('user_contexts')->where('user_id', $owner->id)->first();
         $this->assertNotNull($rawRow);
         $this->assertStringNotContainsString('redes sociales', $rawRow->raw_story);
+        $this->assertSame(1, (int) $rawRow->version_number);
+        $this->assertTrue((bool) $rawRow->is_current);
 
-        // Owner can read and update context
+        // Owner reads versioned context payload
         $this->getJson('/api/context')
             ->assertOk()
-            ->assertJsonPath('id', $rawRow->id);
+            ->assertJsonPath('current.id', $rawRow->id)
+            ->assertJsonPath('current.version_number', 1)
+            ->assertJsonPath('current.is_current', true)
+            ->assertJsonCount(0, 'history')
+            ->assertJsonPath('can_update_recommended', false)
+            ->assertJsonPath('days_until_next_update', 30);
 
-        $this->putJson('/api/context', [
-            'goal' => 'Dormir tranquila y recuperar mi rutina.',
-            'triggers' => 'Instagram por las noches.',
+        // Updating context archives v1 without overwriting it and creates v2
+        $v2Response = $this->putJson('/api/context', [
+            'raw_story' => 'Ya dejé de revisar sus redes sociales y ahora estoy retomando mis caminatas y durmiendo mejor.',
+            'force' => true,
+        ]);
+
+        $v2Response
+            ->assertOk()
+            ->assertJsonPath('current.version_number', 2)
+            ->assertJsonPath('current.is_current', true)
+            ->assertJsonPath('current.raw_story', 'Ya dejé de revisar sus redes sociales y ahora estoy retomando mis caminatas y durmiendo mejor.')
+            ->assertJsonCount(1, 'history')
+            ->assertJsonPath('history.0.id', $rawRow->id)
+            ->assertJsonPath('history.0.version_number', 1)
+            ->assertJsonPath('history.0.is_current', false);
+
+        $this->assertNotNull($v2Response->json('history.0.archived_at'));
+        $this->assertSame(2, DB::table('user_contexts')->where('user_id', $owner->id)->count());
+
+        // Alias POST /api/context/update also versions cleanly (creates v3, preserves v2 & v1)
+        $this->postJson('/api/context/update', [
+            'raw_story' => 'Hoy siento mucha más paz conmigo y estoy enfocada en mis propios proyectos personales.',
         ])
             ->assertOk()
-            ->assertJsonPath('goal', 'Dormir tranquila y recuperar mi rutina.')
-            ->assertJsonPath('triggers', 'Instagram por las noches.');
+            ->assertJsonPath('current.version_number', 3)
+            ->assertJsonCount(2, 'history')
+            ->assertJsonPath('history.0.version_number', 2)
+            ->assertJsonPath('history.1.version_number', 1);
+
+        // When current context is >= 30 days old, can_update_recommended becomes true
+        $currentId = DB::table('user_contexts')
+            ->where('user_id', $owner->id)
+            ->where('is_current', true)
+            ->value('id');
+        DB::table('user_contexts')
+            ->where('id', $currentId)
+            ->update(['created_at' => now()->subDays(31)]);
+
+        $this->getJson('/api/context')
+            ->assertOk()
+            ->assertJsonPath('can_update_recommended', true)
+            ->assertJsonPath('days_until_next_update', 0);
 
         // Another user cannot see owner's context (gets 404 for their own empty context)
         Sanctum::actingAs($otherUser);
@@ -71,7 +113,7 @@ class OnboardingAndProgressApiTest extends TestCase
             ->assertNotFound();
 
         $this->putJson('/api/context', [
-            'goal' => 'Intento de edición',
+            'raw_story' => 'Intento de edición sin tener contexto propio registrado todavía.',
         ])->assertNotFound();
     }
 

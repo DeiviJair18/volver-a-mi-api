@@ -32,9 +32,10 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
-        <env name="AI_PROVIDER" value="gemini"/>
+        <env name="AI_PROVIDER" value="groq"/>
+        <env name="AI_BASE_URL" value="https://api.groq.com/openai/v1"/>
         <env name="AI_API_KEY" value=""/>
-        <env name="AI_MODEL" value="gemini-2.5-flash"/>
+        <env name="AI_MODEL" value="openai/gpt-oss-120b"/>
         <env name="GOOGLE_CLIENT_ID" value=""/>
     </php>
 </phpunit>
