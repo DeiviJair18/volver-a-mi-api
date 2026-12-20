@@ -16,6 +16,16 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
+    public function config(): JsonResponse
+    {
+        $clientId = config('services.google.client_id');
+        $trimmed = is_string($clientId) ? trim($clientId) : '';
+
+        return response()->json([
+            'google_client_id' => $trimmed !== '' ? $trimmed : null,
+        ]);
+    }
+
     public function register(RegisterRequest $request): JsonResponse
     {
         $validated = $request->validated();

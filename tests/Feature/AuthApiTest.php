@@ -87,6 +87,10 @@ class AuthApiTest extends TestCase
     {
         config(['services.google.client_id' => 'expected-client-id.apps.googleusercontent.com']);
 
+        $this->getJson('/api/auth/config')
+            ->assertOk()
+            ->assertJsonPath('google_client_id', 'expected-client-id.apps.googleusercontent.com');
+
         $existingUser = User::factory()->create([
             'name' => 'Sofía Normal',
             'email' => 'sofia.existente@example.com',
