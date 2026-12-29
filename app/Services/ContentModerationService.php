@@ -32,6 +32,8 @@ class ContentModerationService
         'hdpta',
         'ctm',
         'ptm',
+        'mrd',
+        'mrda',
         'mierda',
         'mierdas',
         'puta',

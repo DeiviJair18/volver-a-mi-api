@@ -878,7 +878,11 @@ PROMPT;
             'suicid',
             'matarme',
             'quitarme la vida',
+            'acabar con mi vida',
+            'terminar con mi vida',
             'no quiero vivir',
+            'no quiero seguir viviendo',
+            'ganas de morir',
             'hacerme daño',
             'hacerme dano',
             'autolesion',
@@ -937,14 +941,16 @@ PROMPT;
     private function formatHelplineRuleBlock(string $countryCode): string
     {
         $helpline = $this->resolveHelpline($countryCode);
-        $spainProhibition = $countryCode === 'ES'
-            ? ''
-            : "\n- PROHIBIDO mencionar números de España (+34 915 98 99 66, 024 o 112), ya que esta persona no se encuentra en España.";
+        $countryRestriction = $countryCode === 'DEFAULT'
+            ? "\n- PROHIBIDO mencionar números de España (+34 915 98 99 66, 024 o 112) salvo que el usuario diga explícitamente que está en España."
+            : ($countryCode === 'ES'
+                ? "\n- Menciona ÚNICAMENTE la línea de España; no enumeres números de otros países."
+                : "\n- Menciona ÚNICAMENTE la línea de {$helpline['country']}; PROHIBIDO mencionar números de España (+34 915 98 99 66, 024 o 112) ni de otros países (como Argentina o México).");
 
         return <<<BLOCK
 <linea_de_crisis_usuario>
 País detectado ({$countryCode}): {$helpline['country']}
-Línea verificada para mencionar SOLO si el usuario expresa crisis, autolesión o riesgo grave: {$helpline['line']}.{$spainProhibition}
+Línea verificada para mencionar SOLO si el usuario expresa crisis, autolesión o riesgo grave: {$helpline['line']}.{$countryRestriction}
 </linea_de_crisis_usuario>
 BLOCK;
     }
