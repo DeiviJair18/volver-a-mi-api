@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class AdminInspirationController extends Controller
@@ -212,7 +213,7 @@ class AdminInspirationController extends Controller
             }
 
             return response()->json([
-                'title' => $title,
+                'title' => $title !== null ? Str::limit(trim($title), 155, '...') : null,
                 'author_name' => null,
                 'thumbnail_url' => $image,
                 'description' => $description,
@@ -255,8 +256,10 @@ class AdminInspirationController extends Controller
                 return null;
             }
 
+            $resolvedTitle = $title !== '' ? $title : (string) $author;
+
             return [
-                'title' => $title !== '' ? $title : (string) $author,
+                'title' => Str::limit($resolvedTitle, 155, '...'),
                 'author_name' => $author !== '' ? $author : null,
                 'thumbnail_url' => $thumbnail !== '' ? $thumbnail : null,
                 'description' => null,

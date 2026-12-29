@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class StoreAdminQuoteRequest extends FormRequest
@@ -10,6 +11,17 @@ class StoreAdminQuoteRequest extends FormRequest
     public function authorize(): bool
     {
         return $this->user()?->role === 'admin';
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $title = $this->input('title');
+        if (is_string($title)) {
+            $trimmed = trim($title);
+            $this->merge([
+                'title' => $trimmed === '' ? null : Str::limit($trimmed, 155, '...'),
+            ]);
+        }
     }
 
     /**
