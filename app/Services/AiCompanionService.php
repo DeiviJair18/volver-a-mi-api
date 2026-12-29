@@ -129,23 +129,89 @@ PROMPT;
     }
 
     /**
+     * Genera 15 retos emocionales diarios personalizados según la historia vigente del usuario.
+     * Si la historia es corta (< 40 caracteres), vacía o Groq falla, usa una lista estándar cuidada.
+     *
+     * @return array{
+     *     source: string,
+     *     items: array<int, array{day_number: int, title: string, description: string}>
+     * }
+     */
+    public function generatePersonalizedChallenges(User $user, ?UserContext $context): array
+    {
+        $rawStory = trim((string) ($context?->raw_story ?? ''));
+
+        if (mb_strlen($rawStory, 'UTF-8') < 40 || ! $this->hasApiKey()) {
+            return [
+                'source' => 'default',
+                'items' => $this->defaultChallenges(),
+            ];
+        }
+
+        $profile = $this->formatUserProfile($user);
+        $contextBlock = $this->formatUserContext($context);
+
+        $prompt = <<<PROMPT
+Genera exactamente 15 retos diarios (day_number del 1 al 15) prácticos, empáticos y realistas en español, adaptados específicamente a la historia y etapa emocional de esta persona tras su ruptura.
+Reglas:
+- Evita retos genéricos fuera de lugar o que no encajen con su realidad.
+- Cada reto debe ser una acción breve, amable y realizable en el día.
+- `title`: máximo 45 caracteres (claro y cálido).
+- `description`: máximo 180 caracteres (concreto, sin clichés ni tono clínico).
+- Devuelve EXCLUSIVAMENTE un objeto JSON válido con la clave "challenges" conteniendo un arreglo de exactamente 15 objetos con las claves: "day_number" (entero 1..15), "title" (string), "description" (string).
+
+Perfil del usuario:
+{$profile}
+
+Contexto e historia vigente:
+{$contextBlock}
+PROMPT;
+
+        $response = $this->callAiProvider(self::SYSTEM_RULES, [
+            ['role' => 'user', 'content' => $prompt],
+        ], expectJson: true);
+
+        if ($response !== null) {
+            $parsed = $this->decodeChallengesJson($response);
+            if ($parsed !== null) {
+                return [
+                    'source' => 'ai',
+                    'items' => $parsed,
+                ];
+            }
+        }
+
+        return [
+            'source' => 'default',
+            'items' => $this->defaultChallenges(),
+        ];
+    }
+
+    /**
      * Responde en el chat contextual usando:
      * - perfil básico del usuario
      * - contexto actual + hasta 2 contextos anteriores (evolución)
      * - últimos 12 mensajes del chat
      * - extracto compacto de la Historia del creador (story_chapters)
      * - títulos de lecciones y videos/canales publicados
+     * - línea de crisis real según país (X-Country-Code)
      *
      * @param  array<int, array{role: string, content: string}>  $recentMessages
      */
-    public function reply(User $user, ?UserContext $context, array $recentMessages, string $userMessage): string
-    {
+    public function reply(
+        User $user,
+        ?UserContext $context,
+        array $recentMessages,
+        string $userMessage,
+        ?string $countryCode = null,
+    ): string {
+        $resolvedCountry = $this->normalizeCountryCode($countryCode);
         $needsFullCreatorStory = $this->isAskingAboutCreator($userMessage, $recentMessages);
         $maxTurns = $needsFullCreatorStory ? 6 : 10;
         $trimmedHistory = array_slice($recentMessages, -$maxTurns);
 
         if ($this->detectsCrisisSignal($userMessage)) {
-            return $this->crisisResponse($user);
+            return $this->crisisResponse($user, $resolvedCountry);
         }
 
         if (! $this->hasApiKey()) {
@@ -156,6 +222,7 @@ PROMPT;
             $user,
             $context,
             includeFullCreatorStory: $needsFullCreatorStory,
+            countryCode: $resolvedCountry,
         );
 
         $conversationTurns = [];
@@ -176,7 +243,12 @@ PROMPT;
             $systemInstruction,
             $conversationTurns,
             compactSystemPrompt: $needsFullCreatorStory
-                ? $this->buildReplySystemPrompt($user, $context, includeFullCreatorStory: false)
+                ? $this->buildReplySystemPrompt(
+                    $user,
+                    $context,
+                    includeFullCreatorStory: false,
+                    countryCode: $resolvedCountry,
+                )
                 : null,
         );
 
@@ -191,6 +263,7 @@ PROMPT;
         User $user,
         ?UserContext $context,
         bool $includeFullCreatorStory = false,
+        string $countryCode = 'DEFAULT',
     ): string {
         $userParts = [
             "PERFIL BÁSICO:\n".$this->formatUserProfile($user),
@@ -205,6 +278,7 @@ PROMPT;
         $sections = [
             self::SYSTEM_RULES,
             "<historia_del_usuario>\n".implode("\n\n", $userParts)."\n</historia_del_usuario>",
+            $this->formatHelplineRuleBlock($countryCode),
         ];
 
         $creatorStoryBlock = $includeFullCreatorStory
@@ -813,11 +887,144 @@ PROMPT;
         ]);
     }
 
-    private function crisisResponse(User $user): string
+    private function crisisResponse(User $user, string $countryCode = 'DEFAULT'): string
     {
         $firstName = Str::before(trim($user->name), ' ');
+        $helpline = $this->resolveHelpline($countryCode);
 
-        return "{$firstName}, siento muchísimo que estés cargando con tanto dolor en este momento y me alegra que lo hayas expresado. No tienes que atravesar esto a solas y tu bienestar importa mucho. Como soy una herramienta de acompañamiento digital y no puedo brindar atención de crisis ni reemplazar ayuda profesional, por favor comunícate ahora mismo con una persona de confianza cercana, un profesional de salud mental o la línea de emergencias y prevención del suicidio de tu país para recibir apoyo humano inmediato.";
+        $countryLine = $countryCode === 'DEFAULT'
+            ? "Por favor comunícate ahora mismo con una persona de confianza cercana o con {$helpline['line']}."
+            : "En {$helpline['country']}, puedes comunicarte ahora mismo con {$helpline['line']}, o acudir a una persona de confianza cercana.";
+
+        return "{$firstName}, siento muchísimo que estés cargando con tanto dolor en este momento y me alegra que lo hayas expresado. No tienes que atravesar esto a solas y tu vida importa mucho. Como soy una herramienta de acompañamiento digital y no puedo brindar atención de crisis ni reemplazar ayuda profesional, {$countryLine}";
+    }
+
+    private function normalizeCountryCode(?string $countryCode): string
+    {
+        $clean = strtoupper(trim((string) ($countryCode ?? '')));
+        if ($clean === '' || ! preg_match('/^[A-Z]{2}$/', $clean)) {
+            return 'DEFAULT';
+        }
+
+        $helplines = config('helplines', []);
+
+        return is_array($helplines) && array_key_exists($clean, $helplines)
+            ? $clean
+            : 'DEFAULT';
+    }
+
+    /**
+     * @return array{country: string, line: string}
+     */
+    private function resolveHelpline(string $countryCode): array
+    {
+        $helplines = config('helplines', []);
+        $entry = is_array($helplines) ? ($helplines[$countryCode] ?? $helplines['DEFAULT'] ?? null) : null;
+
+        if (is_array($entry) && isset($entry['country'], $entry['line'])) {
+            return [
+                'country' => (string) $entry['country'],
+                'line' => (string) $entry['line'],
+            ];
+        }
+
+        return [
+            'country' => 'tu país',
+            'line' => 'el servicio de emergencias local o findahelpline.com',
+        ];
+    }
+
+    private function formatHelplineRuleBlock(string $countryCode): string
+    {
+        $helpline = $this->resolveHelpline($countryCode);
+        $spainProhibition = $countryCode === 'ES'
+            ? ''
+            : "\n- PROHIBIDO mencionar números de España (+34 915 98 99 66, 024 o 112), ya que esta persona no se encuentra en España.";
+
+        return <<<BLOCK
+<linea_de_crisis_usuario>
+País detectado ({$countryCode}): {$helpline['country']}
+Línea verificada para mencionar SOLO si el usuario expresa crisis, autolesión o riesgo grave: {$helpline['line']}.{$spainProhibition}
+</linea_de_crisis_usuario>
+BLOCK;
+    }
+
+    /**
+     * @return array<int, array{day_number: int, title: string, description: string}>|null
+     */
+    private function decodeChallengesJson(string $raw): ?array
+    {
+        $cleaned = trim($raw);
+        if (str_starts_with($cleaned, '```')) {
+            $cleaned = preg_replace('/^```(?:json)?\s*/i', '', $cleaned) ?? $cleaned;
+            $cleaned = preg_replace('/\s*```$/', '', $cleaned) ?? $cleaned;
+        }
+
+        $decoded = json_decode($cleaned, true);
+        if (! is_array($decoded)) {
+            $start = strpos($cleaned, '{');
+            $end = strrpos($cleaned, '}');
+            if ($start !== false && $end !== false && $end > $start) {
+                $decoded = json_decode(substr($cleaned, $start, $end - $start + 1), true);
+            }
+        }
+
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        $list = $decoded['challenges'] ?? $decoded;
+        if (! is_array($list) || count($list) < 15) {
+            return null;
+        }
+
+        $normalized = [];
+        foreach (array_values($list) as $index => $entry) {
+            if ($index >= 15) {
+                break;
+            }
+            if (! is_array($entry)) {
+                return null;
+            }
+
+            $title = trim((string) ($entry['title'] ?? ''));
+            $description = trim((string) ($entry['description'] ?? ''));
+            if ($title === '' || $description === '') {
+                return null;
+            }
+
+            $normalized[] = [
+                'day_number' => $index + 1,
+                'title' => Str::limit($title, 115, ''),
+                'description' => Str::limit($description, 310, ''),
+            ];
+        }
+
+        return count($normalized) === 15 ? $normalized : null;
+    }
+
+    /**
+     * @return array<int, array{day_number: int, title: string, description: string}>
+     */
+    private function defaultChallenges(): array
+    {
+        return [
+            ['day_number' => 1, 'title' => 'Pausa y agua', 'description' => 'Toma un vaso de agua despacio y suelta los hombros durante 30 segundos.'],
+            ['day_number' => 2, 'title' => 'Silencio digital', 'description' => 'Pasa el día de hoy sin revisar sus redes sociales, estados ni última conexión.'],
+            ['day_number' => 3, 'title' => 'Caminata breve', 'description' => 'Sal a caminar 10 minutos sin mirar el teléfono y respira aire fresco.'],
+            ['day_number' => 4, 'title' => 'Tres cosas tuyas', 'description' => 'Escribe tres cosas que valoras de ti y que no dependen de ninguna pareja.'],
+            ['day_number' => 5, 'title' => 'Música que calma', 'description' => 'Escucha una canción o lista que te dé serenidad y no te ate a recuerdos tristes.'],
+            ['day_number' => 6, 'title' => 'Límite amoroso', 'description' => 'Si aparece el impulso de escribirle, espera 15 minutos y haz una Pausa SOS antes de actuar.'],
+            ['day_number' => 7, 'title' => 'Conexión real', 'description' => 'Escríbele o llama a un amigo o familiar solo para conversar un rato.'],
+            ['day_number' => 8, 'title' => 'Espacio ordenado', 'description' => 'Ordena un rincón pequeño de tu cuarto o escritorio para despejar la mente.'],
+            ['day_number' => 9, 'title' => 'Dormir sin pantallas', 'description' => 'Deja el celular lejos de la cama al menos 20 minutos antes de dormir hoy.'],
+            ['day_number' => 10, 'title' => 'Carta sin enviar', 'description' => 'Saca en palabras lo que todavía te pesa usando un espacio privado sin enviárselo.'],
+            ['day_number' => 11, 'title' => 'Gesto de autocuidado', 'description' => 'Prepara tu comida o bebida favorita con calma y disfrútala sin prisa.'],
+            ['day_number' => 12, 'title' => 'Mueve tu cuerpo', 'description' => 'Estira cuello, espalda y brazos 5 minutos para soltar tensión acumulada.'],
+            ['day_number' => 13, 'title' => 'Proyecto propio', 'description' => 'Dedica 20 minutos a una meta, estudio o pasatiempo que te ilusione retomar.'],
+            ['day_number' => 14, 'title' => 'Gratitud realista', 'description' => 'Reconoce un avance pequeño que lograste estas dos semanas, aunque haya habido días difíciles.'],
+            ['day_number' => 15, 'title' => 'Celebrar tu constancia', 'description' => 'Lee tu progreso desde el Día 1 y celebra que te seguiste eligiendo con paciencia.'],
+        ];
     }
 
     private function humanizeGender(?string $gender): string

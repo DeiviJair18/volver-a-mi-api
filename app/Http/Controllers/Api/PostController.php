@@ -10,12 +10,17 @@ use App\Http\Requests\TogglePostReactionRequest;
 use App\Http\Resources\PostCommentResource;
 use App\Http\Resources\PostResource;
 use App\Models\Post;
+use App\Services\ContentModerationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class PostController extends Controller
 {
+    public function __construct(
+        private readonly ContentModerationService $moderation,
+    ) {}
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $authUser = $request->user();
@@ -42,6 +47,15 @@ class PostController extends Controller
     public function store(StorePostRequest $request): JsonResponse
     {
         $validated = $request->validated();
+
+        if ($this->moderation->isInappropriate($validated['title'] ?? null, $validated['content'])) {
+            return response()->json([
+                'message' => ContentModerationService::BLOCKED_MESSAGE,
+                'errors' => [
+                    'content' => [ContentModerationService::BLOCKED_MESSAGE],
+                ],
+            ], 422);
+        }
 
         $post = $request->user()->posts()->create([
             'title' => $validated['title'] ?? null,
@@ -101,6 +115,15 @@ class PostController extends Controller
         }
 
         $validated = $request->validated();
+
+        if ($this->moderation->isInappropriate($validated['content'])) {
+            return response()->json([
+                'message' => ContentModerationService::BLOCKED_MESSAGE,
+                'errors' => [
+                    'content' => [ContentModerationService::BLOCKED_MESSAGE],
+                ],
+            ], 422);
+        }
 
         $comment = $post->comments()->create([
             'user_id' => $request->user()->id,

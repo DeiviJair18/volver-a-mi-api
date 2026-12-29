@@ -6,9 +6,10 @@ use App\Http\Controllers\Admin\AdminQuoteController;
 use App\Http\Controllers\Admin\AdminStoryChapterController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::get('/', fn () => view('public.home'))->name('public.home');
+Route::get('/privacidad', fn () => view('public.privacy'))->name('public.privacy');
+Route::get('/privacidad.html', fn () => redirect('/privacidad', 301));
+Route::get('/eliminar-cuenta', fn () => view('public.delete-account'))->name('public.delete-account');
 
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/login', [AdminAuthController::class, 'showLogin'])->name('login');

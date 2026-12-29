@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ChallengeController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\DailyProgressController;
 use App\Http\Controllers\Api\InspirationController;
@@ -47,6 +48,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/daily-message/{dailyMessage}/favorite', [DailyProgressController::class, 'toggleFavorite']);
     Route::get('/checkins', [DailyProgressController::class, 'indexCheckins']);
     Route::post('/checkins', [DailyProgressController::class, 'storeCheckin']);
+
+    // Retos personalizados (15 días)
+    Route::get('/challenges', [ChallengeController::class, 'index']);
+    Route::post('/challenges/generate', [ChallengeController::class, 'generate']);
+    Route::patch('/challenges/{challenge}/toggle', [ChallengeController::class, 'toggle']);
 
     // Apoyo IA (chat contextual)
     Route::get('/conversations', [ConversationController::class, 'index']);

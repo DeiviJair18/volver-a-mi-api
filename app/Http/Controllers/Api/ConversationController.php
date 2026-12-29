@@ -92,11 +92,14 @@ class ConversationController extends Controller
             'content' => $content,
         ]);
 
+        $countryCode = $request->header('X-Country-Code');
+
         $replyText = $this->aiCompanion->reply(
             $user,
             $user->userContext,
             $recentMessages,
             $content,
+            is_string($countryCode) ? $countryCode : null,
         );
 
         $assistantMessage = $conversation->messages()->create([

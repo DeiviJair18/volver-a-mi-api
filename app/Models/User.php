@@ -110,6 +110,11 @@ class User extends Authenticatable
         return $this->hasMany(DailyCheckin::class);
     }
 
+    public function userChallenges(): HasMany
+    {
+        return $this->hasMany(UserChallenge::class)->orderBy('day_number');
+    }
+
     public function conversations(): HasMany
     {
         return $this->hasMany(Conversation::class);
