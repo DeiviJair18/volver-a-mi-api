@@ -314,9 +314,7 @@ PROMPT;
             'capítulo',
             'capitulo',
             'historia del creador',
-            'camotito',
             'discord',
-            'sheyla',
             'qué hubiera hecho',
             'que hubiera hecho',
             'como lo super',
@@ -679,7 +677,7 @@ PROMPT;
             return "- Cap. {$chapter->chapter_number}: {$chapter->title}{$quote}";
         })->implode("\n");
 
-        return "Índice de la Historia del creador (Deivi, 22 años, Ingeniería de Sistemas; conoció a *** en Discord/FiveM Roleplay; se apoyó en su mamá Sheyla, Valorant con amigos, su tesis y aprendió a poner límites). Si el usuario pide más detalles, invítalo a leer 'Historia del creador' en Inicio:\n".$lines;
+        return "Índice de la Historia del creador (Deivi, 22 años, Ingeniería de Sistemas; conoció a *** en Discord jugando en línea; se apoyó en su mamá, sus amigos, sus estudios y aprendió a poner límites). Si el usuario pide más detalles, invítalo a leer 'Historia del creador' en Inicio:\n".$lines;
     }
 
     private function formatCreatorStoryDigest(): string

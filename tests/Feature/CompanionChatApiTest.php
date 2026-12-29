@@ -180,7 +180,7 @@ class CompanionChatApiTest extends TestCase
                     'choices' => [
                         [
                             'message' => [
-                                'content' => 'Deivi conoció a esa persona en Discord, en FiveM Roleplay, y se apoyó en su mamá Sheyla.',
+                                'content' => 'Deivi conoció a esa persona en Discord jugando en línea y se apoyó en su mamá para tomar distancia.',
                             ],
                         ],
                     ],
@@ -209,7 +209,7 @@ class CompanionChatApiTest extends TestCase
             ->assertCreated()
             ->assertJsonPath(
                 'assistant_message.content',
-                'Deivi conoció a esa persona en Discord, en FiveM Roleplay, y se apoyó en su mamá Sheyla.',
+                'Deivi conoció a esa persona en Discord jugando en línea y se apoyó en su mamá para tomar distancia.',
             );
 
         Http::assertSent(function (HttpClientRequest $request): bool {
@@ -227,10 +227,14 @@ class CompanionChatApiTest extends TestCase
                 && str_contains($systemPrompt, 'Etapa actual de calma y reconstrucción personal.')
                 && str_contains($systemPrompt, 'Segunda etapa con mejores límites digitales')
                 && str_contains($systemPrompt, 'Etapa inicial de duelo intenso')
-                && str_contains($systemPrompt, 'Conocí a *** a través de Discord, por el entorno de FiveM Roleplay. Su nombre en Discord era Camotito.')
+                && str_contains($systemPrompt, 'Conocí a *** a través de Discord, jugando en línea.')
+                && ! str_contains($systemPrompt, 'Camotito')
+                && ! str_contains($systemPrompt, 'Sheyla')
+                && ! str_contains($systemPrompt, 'pequeña hija')
+                && ! str_contains($systemPrompt, 'Cielito')
                 && ! str_contains($systemPrompt, '[...]')
                 && str_contains($systemPrompt, 'Leer un libro dos veces no cambiaría el final')
-                && str_contains($systemPrompt, 'Sheyla')
+                && str_contains($systemPrompt, 'hablé con mi mamá')
                 && str_contains($systemPrompt, 'Valorant')
                 && str_contains($systemPrompt, 'Ingeniería de Sistemas')
                 && ! str_contains($systemPrompt, 'Capítulo borrador secreto')
