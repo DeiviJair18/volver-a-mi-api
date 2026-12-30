@@ -336,6 +336,14 @@
                         >
                             Contenido del día
                         </a>
+                        <a
+                            href="{{ route('admin.community.index') }}"
+                            id="nav-admin-community"
+                            data-testid="nav-admin-community"
+                            class="topbar-tab {{ request()->routeIs('admin.community.*') ? 'active' : '' }}"
+                        >
+                            Comunidad
+                        </a>
                     </nav>
                     <div class="topbar-actions">
                         <span class="admin-pill" data-testid="admin-user-name">{{ auth()->user()->name }}</span>

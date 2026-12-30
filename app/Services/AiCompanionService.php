@@ -677,7 +677,7 @@ PROMPT;
             return "- Cap. {$chapter->chapter_number}: {$chapter->title}{$quote}";
         })->implode("\n");
 
-        return "Índice de la Historia del creador (Deivi, 22 años, Ingeniería de Sistemas; conoció a *** en Discord jugando en línea; se apoyó en su mamá, sus amigos, sus estudios y aprendió a poner límites). Si el usuario pide más detalles, invítalo a leer 'Historia del creador' en Inicio:\n".$lines;
+        return "Índice de la Historia del creador (Deivi, 22 años, Ingeniería de Sistemas; conoció a *** en Discord, en un juego; se apoyó en su mamá, sus amigos, sus estudios y aprendió a poner límites). Si el usuario pide más detalles, invítalo a leer 'Historia del creador' en Inicio:\n".$lines;
     }
 
     private function formatCreatorStoryDigest(): string
@@ -894,11 +894,19 @@ PROMPT;
         $firstName = Str::before(trim($user->name), ' ');
         $helpline = $this->resolveHelpline($countryCode);
 
-        $countryLine = $countryCode === 'DEFAULT'
-            ? "Por favor comunícate ahora mismo con una persona de confianza cercana o con {$helpline['line']}."
-            : "En {$helpline['country']}, puedes comunicarte ahora mismo con {$helpline['line']}, o acudir a una persona de confianza cercana.";
+        if ($countryCode === 'DEFAULT') {
+            return "{$firstName}, siento muchísimo que estés cargando con tanto dolor en este momento y me alegra que lo hayas expresado. No tienes que atravesar esto a solas y tu vida importa mucho. Como soy una herramienta de acompañamiento digital y no puedo brindar atención de crisis ni reemplazar ayuda profesional, por favor comunícate ahora mismo con una persona de confianza cercana o con la línea de ayuda de tu país:\n"
+                ."- Perú: Línea 113, opción 5 (MINSA Salud Mental 24/7) o emergencias 106 (SAMU) / 105\n"
+                ."- México: Línea de la Vida 800 911 2000 o 911\n"
+                ."- Colombia: Línea 106 / 192 opción 4 o 123\n"
+                ."- Argentina: 135 (CABA/GBA) o 0800 345 1435\n"
+                ."- Chile: *4141\n"
+                ."- España: 024 o 112\n"
+                ."- Estados Unidos: 988 o 911\n"
+                .'Si estás en otro país, llama a tu servicio local de emergencias o revisa findahelpline.com.';
+        }
 
-        return "{$firstName}, siento muchísimo que estés cargando con tanto dolor en este momento y me alegra que lo hayas expresado. No tienes que atravesar esto a solas y tu vida importa mucho. Como soy una herramienta de acompañamiento digital y no puedo brindar atención de crisis ni reemplazar ayuda profesional, {$countryLine}";
+        return "{$firstName}, siento muchísimo que estés cargando con tanto dolor en este momento y me alegra que lo hayas expresado. No tienes que atravesar esto a solas y tu vida importa mucho. Como soy una herramienta de acompañamiento digital y no puedo brindar atención de crisis ni reemplazar ayuda profesional, en {$helpline['country']} puedes comunicarte ahora mismo con {$helpline['line']}, o acudir a una persona de confianza cercana.";
     }
 
     private function normalizeCountryCode(?string $countryCode): string

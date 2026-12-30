@@ -3,11 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\Conversation;
+use App\Models\Post;
+use App\Models\PostComment;
+use App\Models\PostReport;
+use App\Models\StoryChapter;
 use App\Models\User;
 use App\Models\UserChallenge;
 use App\Models\UserContext;
 use App\Services\ContentModerationService;
+use Database\Seeders\StoryChaptersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -224,5 +230,186 @@ class TesterFeedbackAndLegalTest extends TestCase
         $this->assertStringContainsString('<linea_de_crisis_usuario>', $capturedSystemPrompt);
         $this->assertStringContainsString('Línea 113', $capturedSystemPrompt);
         $this->assertStringContainsString('PROHIBIDO mencionar números de España', $capturedSystemPrompt);
+    }
+
+    public function test_crisis_response_resolves_mexico_peru_from_real_ip_and_safe_default_fallback(): void
+    {
+        Cache::flush();
+        $user = User::factory()->create(['name' => 'Mateo']);
+        $conversation = Conversation::create([
+            'user_id' => $user->id,
+            'title' => 'Apoyo urgente',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        // 1) Another country (Mexico via explicit X-Country-Code: MX)
+        $mxRes = $this->postJson(
+            "/api/conversations/{$conversation->id}/messages",
+            ['content' => 'Tengo ganas de acabar con mi vida hoy.'],
+            ['X-Country-Code' => 'MX'],
+        )->assertCreated();
+
+        $mxReply = (string) $mxRes->json('assistant_message.content');
+        $this->assertStringContainsString('México', $mxReply);
+        $this->assertStringContainsString('800 911 2000', $mxReply);
+        $this->assertStringNotContainsString('Estados Unidos', $mxReply);
+
+        // 2) Phone sends US locale (es_US/en_US) but real client public IP is in Peru -> resolves PE!
+        Http::fake([
+            'https://ipwho.is/181.65.10.20' => Http::response([
+                'success' => true,
+                'country_code' => 'PE',
+            ], 200),
+        ]);
+
+        $peFromIpRes = $this->postJson(
+            "/api/conversations/{$conversation->id}/messages",
+            ['content' => 'No quiero seguir viviendo.'],
+            [
+                'X-Country-Code' => 'US',
+                'X-Forwarded-For' => '181.65.10.20',
+            ],
+        )->assertCreated();
+
+        $peReply = (string) $peFromIpRes->json('assistant_message.content');
+        $this->assertStringContainsString('Perú', $peReply);
+        $this->assertStringContainsString('113', $peReply);
+        $this->assertStringNotContainsString('Estados Unidos', $peReply);
+        $this->assertStringNotContainsString('988', $peReply);
+
+        // 3) Unknown country (no header, loopback IP) -> never claims "En Estados Unidos", shows compact Spanish list starting with Peru
+        $defaultRes = $this->postJson("/api/conversations/{$conversation->id}/messages", [
+            'content' => 'Quiero quitarme la vida.',
+        ])->assertCreated();
+
+        $defaultReply = (string) $defaultRes->json('assistant_message.content');
+        $this->assertStringNotContainsString('En Estados Unidos', $defaultReply);
+        $this->assertStringContainsString('Perú: Línea 113', $defaultReply);
+        $this->assertStringContainsString('México: Línea de la Vida 800 911 2000', $defaultReply);
+        $this->assertStringContainsString('Colombia:', $defaultReply);
+    }
+
+    public function test_story_privacy_migration_and_seeder_remove_fivem_and_camotito(): void
+    {
+        $chapter = StoryChapter::create([
+            'chapter_number' => 1,
+            'title' => 'Cómo comenzó todo',
+            'content' => 'Conocí a *** a través de Discord, por el entorno de FiveM Roleplay. Su nombre en Discord era Camotito. Hablé con mi mamá, Sheyla.',
+            'is_published' => true,
+        ]);
+
+        $migration = require database_path('migrations/2026_12_29_210000_sanitize_story_chapters_privacy.php');
+        $migration->up();
+
+        $chapter->refresh();
+        $this->assertStringContainsString('en un juego', $chapter->content);
+        $this->assertStringNotContainsStringIgnoringCase('FiveM', $chapter->content);
+        $this->assertStringNotContainsStringIgnoringCase('Camotito', $chapter->content);
+        $this->assertStringNotContainsStringIgnoringCase('Sheyla', $chapter->content);
+
+        // Seeder is also completely free of FiveM and Camotito
+        $this->seed(StoryChaptersSeeder::class);
+        $allText = StoryChapter::all()->map(fn ($c) => $c->title.' '.$c->content)->implode("\n");
+        $this->assertStringNotContainsStringIgnoringCase('FiveM', $allText);
+        $this->assertStringNotContainsStringIgnoringCase('Camotito', $allText);
+        $this->assertStringContainsString('en un juego', $allText);
+    }
+
+    public function test_admin_community_moderation_requires_admin_and_manages_posts_comments_and_reports(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'name' => 'Admin Moderador']);
+        $regularUser = User::factory()->create(['role' => 'user', 'name' => 'Usuario Normal']);
+        $author = User::factory()->create(['role' => 'user', 'name' => 'Autor Post']);
+        $reporter = User::factory()->create(['role' => 'user', 'name' => 'Reportador']);
+
+        $olderReportedPost = Post::create([
+            'user_id' => $author->id,
+            'title' => 'Post reportado antiguo',
+            'content' => 'Contenido que fue reportado por la comunidad.',
+            'is_anonymous' => true,
+        ]);
+        $newerCleanPost = Post::create([
+            'user_id' => $author->id,
+            'title' => 'Post limpio reciente',
+            'content' => 'Contenido sano y tranquilo.',
+            'is_anonymous' => false,
+        ]);
+
+        $comment = PostComment::create([
+            'post_id' => $olderReportedPost->id,
+            'user_id' => $regularUser->id,
+            'content' => 'Comentario inapropiado a moderar.',
+            'is_anonymous' => false,
+        ]);
+
+        $report = PostReport::create([
+            'post_id' => $olderReportedPost->id,
+            'user_id' => $reporter->id,
+            'reason' => 'Lenguaje ofensivo',
+        ]);
+
+        // 1) Guest redirected to admin login
+        $this->get('/admin/community')->assertRedirect('/admin/login');
+
+        // 2) Non-admin gets 403 on all community moderation routes
+        $this->actingAs($regularUser)
+            ->get('/admin/community')
+            ->assertForbidden();
+        $this->actingAs($regularUser)
+            ->delete("/admin/community/posts/{$olderReportedPost->id}")
+            ->assertForbidden();
+        $this->actingAs($regularUser)
+            ->delete("/admin/community/comments/{$comment->id}")
+            ->assertForbidden();
+        $this->actingAs($regularUser)
+            ->patch("/admin/community/reports/{$report->id}/resolve")
+            ->assertForbidden();
+
+        // 3) Admin views /admin/community with reported post ordered first
+        $indexRes = $this->actingAs($admin)
+            ->get('/admin/community')
+            ->assertOk()
+            ->assertSee('Moderación de Comunidad')
+            ->assertSee('Post reportado antiguo')
+            ->assertSee('Comentario inapropiado a moderar.');
+
+        $html = $indexRes->getContent();
+        $this->assertLessThan(
+            strpos($html, 'Post limpio reciente'),
+            strpos($html, 'Post reportado antiguo'),
+        );
+
+        // Filter reported only
+        $this->actingAs($admin)
+            ->get('/admin/community?filter=reported')
+            ->assertOk()
+            ->assertSee('Post reportado antiguo')
+            ->assertDontSee('Post limpio reciente');
+
+        // 4) Admin resolves report
+        $this->actingAs($admin)
+            ->patch("/admin/community/reports/{$report->id}/resolve")
+            ->assertRedirect(route('admin.community.index'));
+
+        $report->refresh();
+        $this->assertNotNull($report->resolved_at);
+        $this->assertSame($admin->id, $report->resolved_by);
+
+        // 5) Admin deletes individual comment (post remains)
+        $this->actingAs($admin)
+            ->delete("/admin/community/comments/{$comment->id}")
+            ->assertRedirect(route('admin.community.index'));
+
+        $this->assertDatabaseMissing('post_comments', ['id' => $comment->id]);
+        $this->assertDatabaseHas('posts', ['id' => $olderReportedPost->id]);
+
+        // 6) Admin deletes any post (cascades remaining reports)
+        $this->actingAs($admin)
+            ->delete("/admin/community/posts/{$olderReportedPost->id}")
+            ->assertRedirect(route('admin.community.index'));
+
+        $this->assertDatabaseMissing('posts', ['id' => $olderReportedPost->id]);
+        $this->assertDatabaseMissing('post_reports', ['id' => $report->id]);
     }
 }

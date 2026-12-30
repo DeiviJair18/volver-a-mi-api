@@ -19,7 +19,7 @@ Quiero dejar escrito todo lo que viví con ***, desde el día en que la conocí 
 
 Esta es una parte importante de mi vida. Fue una experiencia que me marcó, porque no solamente conocí a alguien que llegó a importarme muchísimo, sino que también descubrí sentimientos que nunca antes había experimentado de esa manera.
 
-Conocí a *** a través de Discord, jugando en línea. Al principio no imaginaba que terminaría siendo una persona tan importante para mí.
+Conocí a *** a través de Discord, en un juego. Al principio no imaginaba que terminaría siendo una persona tan importante para mí.
 
 Ella fue diferente a las personas con las que había interactuado anteriormente. Era conversadora, espontánea, divertida y parecía tener muchas ganas de hablar conmigo. No tenía que buscar constantemente un tema de conversación ni sentir que estaba molestando. Las conversaciones simplemente fluían.
 

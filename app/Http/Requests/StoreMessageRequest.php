@@ -18,6 +18,8 @@ class StoreMessageRequest extends FormRequest
     {
         return [
             'content' => ['required', 'string', 'min:1', 'max:4000'],
+            'country_code' => ['nullable', 'string', 'max:10'],
+            'country' => ['nullable', 'string', 'max:10'],
         ];
     }
 }

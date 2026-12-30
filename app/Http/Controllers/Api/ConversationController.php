@@ -9,6 +9,7 @@ use App\Http\Resources\ConversationResource;
 use App\Http\Resources\MessageResource;
 use App\Models\Conversation;
 use App\Services\AiCompanionService;
+use App\Services\CountryResolverService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -17,6 +18,7 @@ class ConversationController extends Controller
 {
     public function __construct(
         private readonly AiCompanionService $aiCompanion,
+        private readonly CountryResolverService $countryResolver,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -92,14 +94,14 @@ class ConversationController extends Controller
             'content' => $content,
         ]);
 
-        $countryCode = $request->header('X-Country-Code');
+        $countryCode = $this->countryResolver->resolve($request);
 
         $replyText = $this->aiCompanion->reply(
             $user,
             $user->userContext,
             $recentMessages,
             $content,
-            is_string($countryCode) ? $countryCode : null,
+            $countryCode,
         );
 
         $assistantMessage = $conversation->messages()->create([

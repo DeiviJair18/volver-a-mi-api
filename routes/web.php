@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminAuthController;
+use App\Http\Controllers\Admin\AdminCommunityController;
 use App\Http\Controllers\Admin\AdminInspirationController;
 use App\Http\Controllers\Admin\AdminQuoteController;
 use App\Http\Controllers\Admin\AdminStoryChapterController;
@@ -46,5 +47,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/quotes/{adminQuote}', [AdminQuoteController::class, 'update'])->name('quotes.update');
         Route::patch('/quotes/{adminQuote}/toggle-active', [AdminQuoteController::class, 'toggleActive'])->name('quotes.toggle-active');
         Route::delete('/quotes/{adminQuote}', [AdminQuoteController::class, 'destroy'])->name('quotes.destroy');
+
+        // Apartado 4: Moderación de Comunidad
+        Route::get('/community', [AdminCommunityController::class, 'index'])->name('community.index');
+        Route::delete('/community/posts/{post}', [AdminCommunityController::class, 'destroyPost'])->name('community.posts.destroy');
+        Route::delete('/community/comments/{postComment}', [AdminCommunityController::class, 'destroyComment'])->name('community.comments.destroy');
+        Route::patch('/community/reports/{postReport}/resolve', [AdminCommunityController::class, 'resolveReport'])->name('community.reports.resolve');
+        Route::patch('/community/posts/{post}/resolve-reports', [AdminCommunityController::class, 'resolvePostReports'])->name('community.posts.resolve-reports');
     });
 });
